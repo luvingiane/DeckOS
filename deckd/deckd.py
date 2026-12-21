@@ -1,0 +1,1052 @@
+#!/usr/bin/env python3
+"""deckd: servizio sul PC per il deck del box CarPlay F133.
+
+Il box si collega via rete USB (192.168.7.2 -> 192.168.7.1:8765) e riceve lo stato
+ogni secondo in un protocollo a righe separate da tabulazioni; manda comandi "C\tazione\tid\tvalore".
+Il servizio raccoglie i dati da PipeWire, MPRIS (ShairportSync), DDC/CI, Proxmox via SSH e Homebridge,
+e carica da solo il sistema sul box quando lo trova in modalità FEL.
+Le immagini (copertine, sfondo, logo e icone) si preparano qui con Pillow: vedi immagini.py.
+"""
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from casa import Casa, log
+import collegamento
+import ia
+import limiti
+import steam
+import video
+import pc
+# su una macchina senza schermo collegato (un Raspberry) queste librerie possono mancare: resta il resto
+try:
+    import fel
+    import finestre
+    import funzioni
+    import immagini
+    import media
+    import voce
+    SCHERMO = True
+except (ImportError, ValueError):
+    SCHERMO = False
+
+VERSIONE = "2.0"
+CONF_DIR = Path.home() / ".config" / "carplay-deck"
+CONF = CONF_DIR / "config.json"
+DATI = Path.home() / ".local" / "share" / "carplay-deck"
+PORTA = 8765
+
+CONFIG_BASE = {
+    "modo_rete": "auto",
+    "spegnimento_s": 60,
+    "lum_box": 80,
+    "lingua": "it",                  # lingua del deck: "it" o "en"
+    "casa": ["luci", "server", "app", "schermi"],     # i quattro riquadri di Casa: pagine, app:id, luce:id, guest:tipo:id
+    "nome_pc": "",          # vuoto: il nome host del PC
+    "server": {"nome": "Proxmox", "lan": "", "tailscale": "",
+               "utente": "root", "chiave": "~/.ssh/id_ed25519", "nodo": "pve", "proxmenux_porta": 8008,
+               "token": "",         # API di Proxmox: utente@pve!nome=segreto (ruolo CasaDeck)
+               "avvisi": {"100": "Ospita Docker, agent-dashboard e casa-hub: si fermano anche loro."}},
+    "homebridge": {"url": "", "utente": "", "password": ""},
+    "monitor": {"display": 1},
+    "uscite_nascoste": ["raop_sink."],
+    "nomi_uscite": {},
+    "app": "auto",          # "auto": le app fissate nella dock di noctalia (o nella barra di Plasma)
+    "hub": {"indirizzi": [], "porta": 8771, "impronta": ""},
+    "app_extra": [],        # altre app: {"id": ..., "nome": ..., "avvia": [...], "processo": ...}
+    "caricamento_automatico": True,
+}
+
+
+def carica_config():
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    if not CONF.exists():
+        CONF.write_text(json.dumps(CONFIG_BASE, indent=2, ensure_ascii=False))
+        os.chmod(CONF, 0o600)
+    c = json.loads(CONF.read_text())
+    for k, v in CONFIG_BASE.items():
+        c.setdefault(k, v)
+    for k, v in CONFIG_BASE["server"].items():
+        c["server"].setdefault(k, v)
+    if isinstance(c["app"], list) and c.get("versione_config", 1) < 2:
+        c["app"] = "auto"      # la 1.0 aveva una lista fissa scritta qui: ora le app vengono dalla dock
+    c["versione_config"] = 2
+    return c
+
+
+def salva_config(c):
+    tmp = CONF.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c, indent=2, ensure_ascii=False))
+    os.chmod(tmp, 0o600)
+    tmp.replace(CONF)
+
+
+def esegui(cmd, timeout=6, env=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return r.returncode, r.stdout
+    except Exception as e:  # comando assente o bloccato: lo stato resta quello precedente
+        return 1, str(e)
+
+
+def pulisci(v):
+    return str(v).replace("\t", " ").replace("\n", " ").replace("\r", " ")
+
+
+def id_unita(u):
+    """app-flatpak-org.telegram.desktop-151.scope, app-discord\\x2dcanary-48.scope, app-zen@ab12.service -> id del .desktop"""
+    u = re.sub(r"\.(scope|service)$", "", u)[4:]
+    u = re.sub(r"^flatpak-", "", u)
+    u = u.split("@")[0] if "@" in u else re.sub(r"-\d+$", "", u)
+    return re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m.group(1), 16)), u)
+
+
+GIORNI = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+        "settembre", "ottobre", "novembre", "dicembre"]
+
+
+class Deck(Casa):
+    def __init__(self):
+        self.c = carica_config()
+        self.s = {"volume": 0, "muto": 0, "play": 0, "titolo": "", "artista": "",
+                  "album": "", "player": "", "lum_monitor": 50, "monitor_ok": 0}
+        self.uscite, self.app = [], []
+        self.ca = CONF_DIR / "pve-ca.pem"
+        self.casa_nuova()
+        self.img = {}              # chiave -> (larghezza, altezza, pixel BGRA)
+        self.art_url = None
+        self.art = {"arte": "", "sfondo": "", "vetro": "", "accento": 0}
+        self.box_schermo = {}      # collegamento -> schermo acceso
+        self.svegliare = set()     # per ogni box collegato: manda subito lo stato
+        if SCHERMO:
+            self.lettori, self.spettro = media.Lettori(), media.Spettro()
+            self.finestre = finestre.Finestre(self.novita)
+            self.voce = voce.Discord(self.novita)
+        self.macchina, self.registri, self.ia_mandata = pc.Macchina(), ia.Registri(), 0
+        v = Path(__file__).with_name("VERSIONE")
+        self.hub = collegamento.Collegamento(
+            self.c["hub"], collegamento.identita(CONF_DIR),
+            {"nome": self.c.get("nome_pc") or socket.gethostname(), "versione": v.read_text().strip() if v.exists() else collegamento.versione(v.parent)},
+            self.da_un_altro, self.novita, lambda _: salva_config(self.c), log, self.finestra_pc)
+        self.scaricando = set()
+        self.limiti = limiti.Limiti(CONF_DIR, self.avvisa, log=log)
+        self.scritture = set()     # per ogni box collegato: manda una riga
+        self.gioco, self.gioco_letto = None, -9.0
+        self.scelta = {}           # app -> finestra scelta dal deck
+        self.offerte = {}          # gettone -> (cosa, dati): dal box si puo' chiedere solo cio' che gli si e' mostrato
+
+        self.app_def = []
+        self.caricamento = False
+        self.ultimo_collegamento = 0.0
+        self.avvii_falliti = 0
+        self.avviato_alle = 0.0
+
+    def novita(self):
+        """Qualcosa e' cambiato: non aspettare il prossimo secondo. Chiamabile da qualsiasi thread."""
+        for f in list(self.svegliare):
+            f()
+
+    def avvisa(self, titolo, testo):
+        """Notifica sul PC e avviso sul deck."""
+        log("avviso:", titolo, "-", testo)
+        esegui(["notify-send", "-a", "casa-deck", titolo, testo], 5)
+        for f in list(self.scritture):
+            f(f"N\t{pulisci(titolo)} · {pulisci(testo)}\n".encode())
+
+    # ---------------------------------------------------------------- casa-hub
+    def casa_hub(self):
+        """La fotografia della casa mandata dall'hub, o None: allora si fa da soli."""
+        return self.hub.casa if self.hub.stato == "collegato" else None
+
+    def pubblica(self):
+        """Lo stato di questo computer, per l'hub e gli altri."""
+        v = {**self.macchina.stato(), "schermo": SCHERMO, "audio": {k: self.s.get(k) for k in ("titolo", "artista", "play", "player", "volume", "muto")},
+             "limiti": self.limiti.dati, "steam_id": funzioni.steam_id() if SCHERMO else ""}
+        if time.monotonic() - self.ia_mandata > 60 or not self.ia_mandata:
+            self.registri.aggiorna()
+            v["ia"] = self.registri.righe()
+        if self.hub.stato == "collegato":
+            self.hub.ciclo.call_soon_threadsafe(self.hub.manda, v)
+            if "ia" in v:
+                self.ia_mandata = time.monotonic()
+        else:
+            self.ia_mandata = 0
+
+    def da_un_altro(self, az, id_, val):
+        """Comando arrivato da un altro computer tramite l'hub: solo queste azioni."""
+        if az == "pc_fn":              # solo cio' che la sua scheda ha appena offerto
+            return self.funzione(id_) if self.offerte.get(id_, ("",))[0] == "pc" else "Riapri la finestra e riprova"
+        if az not in ("volume", "muto", "media") or not SCHERMO:
+            return "Azione non permessa da lontano"
+        return self.comando(az, id_, val)
+
+    def server(self):
+        c = self.casa_hub()
+        if not c:
+            return super().server()
+        self.s.update({k: v for k, v in c["s"].items() if k.startswith("srv_") and k != "srv_nome"})
+        self.guest, self.extra = c["guest"], c["extra"]
+
+    def luci_raccogli(self):
+        c = self.casa_hub()
+        if not c:
+            return super().luci_raccogli()
+        self.s.update(luci_ok=c["s"]["luci_ok"], luci_conf=c["s"].get("luci_conf", c["s"]["luci_ok"]), luci_msg=c["s"]["luci_msg"])
+        self.luci = c["luci"]
+
+    def comando_casa(self, az, id_, val):
+        if not self.casa_hub():
+            return super().comando_casa(az, id_, val)
+        try:
+            return self.hub.chiedi(t="cmd", a=None, az=az, id=id_, val=val)["e"]
+        except OSError:
+            return "casa-hub non risponde"
+
+    def finestra_guest(self, resto):
+        if self.c["server"].get("token") or not self.casa_hub():
+            return super().finestra_guest(resto)
+        e = self.hub.chiedi(t="finestra", k=resto)
+        return e["v"] if "v" in e else [("DE", e["e"])]
+
+    # ---------------------------------------------------------------- raccolta dati
+    def rileva_rete(self):
+        t, r = getattr(self, "rete_letta", (0, None))
+        if r and time.monotonic() - t < 5 and r[2] == self.c["modo_rete"]:
+            return r[:2]
+        ip, via = self.trova_rete()
+        self.rete_letta = (time.monotonic(), (ip, via, self.c["modo_rete"]))
+        return ip, via
+
+    def trova_rete(self):
+        srv = self.c["server"]
+        ip = srv["tailscale"] if self.c["modo_rete"] == "tailscale" else srv["lan"]
+        rc, out = esegui(["ip", "route", "get", ip], 3)
+        via = "Tailscale" if "tailscale" in out else "LAN" if rc == 0 else "Offline"
+        self.s["ts"] = self.tailscale()
+        return ip, via
+
+    def tailscale(self):
+        """1 = collegato, 0 = installato ma non collegato, -1 = non c'e'."""
+        if not shutil.which("tailscale"):
+            return -1
+        rc, out = esegui(["tailscale", "status", "--json", "--peers=false"], 3)
+        try:
+            d = json.loads(out)
+            return int(d["BackendState"] == "Running" and bool(d["Self"]["Online"]))
+        except (ValueError, KeyError, TypeError):
+            return 0
+
+    def audio(self):
+        rc, out = esegui(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], 3)
+        if rc == 0 and "Volume:" in out:
+            self.s["volume"] = round(float(out.split()[1]) * 100)
+            self.s["muto"] = 1 if "MUTED" in out else 0
+        rc, out = esegui(["pactl", "-f", "json", "list", "sinks"], 4)
+        _, pred = esegui(["pactl", "get-default-sink"], 3)
+        if rc == 0:
+            pred = pred.strip()
+            uscite = []
+            for k in json.loads(out):
+                nome = k.get("name", "")
+                if any(nome.startswith(x) for x in self.c["uscite_nascoste"]):
+                    continue
+                tipo = ("airplay" if nome.startswith("airplay_rx_") else "gruppo" if nome.startswith("airplay_mr_")
+                        else "tv" if "hdmi" in nome else "casse")
+                bello = self.c["nomi_uscite"].get(nome) or k.get("description") or nome
+                if tipo == "airplay" and bello == nome:
+                    bello = nome.replace("airplay_rx_", "").capitalize()
+                if tipo == "gruppo" and bello == nome:
+                    bello = " + ".join(p.capitalize() for p in nome.replace("airplay_mr_", "").split("_"))
+                uscite.append({"id": nome, "nome": bello, "tipo": tipo, "attiva": int(nome == pred)})
+            ordine = {"airplay": 0, "gruppo": 1, "casse": 2, "tv": 3}
+            uscite.sort(key=lambda u: (-u["attiva"], ordine[u["tipo"]], u["nome"]))
+            self.uscite = uscite[:16]
+
+    def media(self):
+        a = self.lettori.attuale()
+        if a:
+            self.s.update(play=a["suona"], titolo=a["titolo"], artista=a["artista"], album=a["album"], player=a["nome"],
+                          pos=a["pos"], durata=a["durata"], misto=a["misto"], ripeti=a["ripeti"],
+                          avanti=a["avanti"], indietro=a["indietro"], video=int(a["url"].startswith("http")))
+        else:
+            self.s.update(play=0, titolo="", artista="", album="", player="", pos=-1, durata=0, misto=-1, ripeti=-1,
+                          avanti=0, indietro=0, video=0)
+        # se non suona niente ma si gioca, il pannello di Casa e lo sfondo sono del gioco
+        if time.monotonic() - self.gioco_letto > 5:
+            self.gioco, self.gioco_letto = funzioni.gioco_in_corso(), time.monotonic()
+        g = self.gioco or {}
+        self.s.update(gioco=g.get("nome", ""), gioco_id=g.get("id", ""), gioco_da=g.get("da", 0), gioco_min=g.get("minuti", 0),
+                      gioco_amici=steam.elenco((self.casa_hub() or {}).get("amici", {}).get(g.get("id"), [])))
+        self.copertina(a["art"] if a else g.get("immagine", ""), not a, a["url"] if a else "")
+        self.spettro.attiva(bool(a and a["suona"] and any(self.box_schermo.values())))
+
+    def copertina(self, url, gioco=False, pagina=""):
+        """Prepara arte, sfondo e accento quando cambia l'immagine del brano."""
+        if (url, pagina) == self.art_url:
+            return
+        self.art_url = (url, pagina)
+        self.art = {"arte": "", "sfondo": "", "vetro": "", "accento": 0}
+        dati = immagini.miniatura_youtube(pagina) or (immagini.leggi_url(url) if url else None)
+        if not dati:
+            return
+        try:
+            arte, sf, acc, vetri = immagini.copertina(dati, gioco)
+        except Exception as e:
+            log("copertina:", e)
+            return
+        k = immagini.chiave("", dati)
+        for vecchia in [x for x in self.img if x[0] in "hsvt"]:   # del brano di prima non serve piu' niente
+            del self.img[vecchia]
+        self.img["h" + k], self.img["s" + k] = arte, sf
+        for n, v in vetri.items():
+            self.img[n + k] = v
+        self.art = {"arte": "h" + k, "sfondo": "s" + k, "vetro": k, "accento": acc}
+
+    def metti_img(self, k, im):
+        if k not in self.img:
+            if len(self.img) > 80:
+                for vecchia in [x for x in self.img if x[0] not in "hs"][:20]:
+                    del self.img[vecchia]
+            self.img[k] = (im.width, im.height, "A", immagini.bgra(im))
+
+    def monitor(self):
+        rc, out = esegui(["ddcutil", "getvcp", "10", "--brief", "--display", str(self.c["monitor"]["display"])], 15)
+        if rc == 0 and out.startswith("VCP 10"):
+            v = out.split()
+            self.s["lum_monitor"] = round(int(v[3]) * 100 / max(1, int(v[4])))
+            self.s["monitor_ok"] = 1
+        else:
+            self.s["monitor_ok"] = 0
+
+    def app_fissate(self):
+        """Le app fissate nella dock di noctalia, o nella barra delle applicazioni di Plasma."""
+        nomi = []
+        try:
+            d = json.loads((Path.home() / ".config/noctalia/settings.json").read_text())
+            nomi = d.get("dock", {}).get("pinnedApps") or d.get("appLauncher", {}).get("pinnedApps") or []
+        except Exception:
+            pass
+        if not nomi:
+            try:
+                for riga in (Path.home() / ".config/plasma-org.kde.plasma.desktop-appletsrc").read_text().splitlines():
+                    if riga.startswith("launchers="):
+                        nomi = [x.split(":", 1)[1].rsplit("/", 1)[-1] for x in riga[10:].split(",") if ":" in x
+                                and not x.startswith("preferred:")]
+                        break
+            except Exception:
+                pass
+        app, visti = [], set()
+        for n in nomi:
+            p = immagini.trova_desktop(n)
+            d = immagini.leggi_desktop(p) if p else None
+            if not d or d["id"] in visti:
+                continue
+            visti.add(d["id"])
+            app.append(d)
+        return app
+
+    def app_stato(self):
+        if not self.app_def or time.time() - getattr(self, "app_letto", 0) > 300:
+            defs = self.app_fissate() if self.c["app"] == "auto" else list(self.c["app"])
+            defs += self.c.get("app_extra", [])
+            for d in defs:
+                d.setdefault("logo", "")
+                if d.get("icona") and not d["logo"]:
+                    png = immagini.png_icona(d["icona"])
+                    if png:
+                        try:
+                            k = "a" + immagini.chiave("", png)
+                            self.metti_img(k, immagini.logo(png, 56))
+                            d["logo"] = k
+                        except Exception:
+                            pass
+            self.app_def, self.app_letto = defs[:12], time.time()
+        # le unita' systemd di sessione dicono da quale file .desktop viene ogni app aperta; pgrep per le altre
+        _, out = esegui(["systemctl", "--user", "list-units", "app-*", "--state=running", "--plain", "--no-legend"], 3)
+        unita = {id_unita(u.split()[0]) for u in out.splitlines() if u.strip()}
+        processi = set()
+        for p in Path("/proc").glob("[0-9]*/comm"):
+            try:
+                processi.add(p.read_text().strip())
+            except OSError:
+                pass                   # finito nel frattempo
+        app = []
+        for a in self.app_def:
+            su = a["id"] in unita or a.get("processo", a["id"])[:15] in processi
+            w = self.finestre.di(a)
+            su = 2 if any(x["attiva"] for x in w) else int(su or bool(w))      # 2 = in primo piano
+            app.append({"id": a["id"], "nome": a["nome"], "logo": a.get("logo", ""), "attiva": su})
+        if any(w["pip"] for w in self.finestre.elenco) and video.cattura_presente():
+            app.insert(0, {"id": "pip", "nome": "Video in PiP", "logo": self.logo_pip(), "attiva": 0})
+        self.app = app
+
+    def logo_pip(self):
+        if "apip" not in self.img:
+            png = immagini.png_icona("video-x-generic")
+            if not png:
+                return ""
+            self.metti_img("apip", immagini.logo(png, 56))
+        return "apip"
+
+    def guarda(self, wid):
+        """Apre sul deck il video di una finestra."""
+        for f in list(self.scritture):
+            f(f"W\t{wid}\n".encode())
+
+    # ---------------------------------------------------------------- comandi dal box
+    def ambiente(self):
+        env = dict(os.environ)
+        _, out = esegui(["systemctl", "--user", "show-environment"], 3)
+        for riga in out.splitlines():
+            if "=" in riga:
+                k, v = riga.split("=", 1)
+                env[k] = v
+        return env
+
+    def comando(self, az, id_, val):
+        """Esegue un comando del box. Torna None, oppure il testo da mostrare se non e' riuscito."""
+        log("comando", az, id_, val)
+        if az == "volume":
+            esegui(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{max(0, min(100, int(val))) / 100:.2f}"])
+        elif az == "muto":
+            esegui(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        elif az == "media" and id_ in ("play_pausa", "precedente", "successivo", "misto", "ripeti"):
+            return self.lettori.comando(id_)
+        elif az == "uscita" and any(u["id"] == id_ for u in self.uscite):
+            esegui(["pactl", "set-default-sink", id_])
+            _, out = esegui(["pactl", "list", "short", "sink-inputs"])
+            for riga in out.splitlines():
+                esegui(["pactl", "move-sink-input", riga.split()[0], id_])
+        elif az == "lum_monitor":
+            rc, _ = esegui(["ddcutil", "setvcp", "10", str(max(0, min(100, int(val)))), "--display",
+                            str(self.c["monitor"]["display"])], 15)
+            if rc:
+                return "Il monitor non risponde"
+            self.s["lum_monitor"] = int(val)
+        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua"):
+            if az == "lingua" and val in ("it", "en"):
+                self.c["lingua"] = val
+            elif az == "modo_rete" and val in ("auto", "lan", "tailscale"):
+                self.c["modo_rete"] = val
+            elif az == "lum_box":
+                self.c["lum_box"] = max(5, min(100, int(val)))
+            elif az == "spegnimento":
+                self.c["spegnimento_s"] = max(0, int(val))
+            salva_config(self.c)
+        elif az.startswith("guest_") or az in ("luce", "luce_lum", "luci_tutte"):
+            return self.comando_casa(az, id_, val)
+        elif az == "casa":             # un riquadro di Casa: quale (0-3) e cosa mostra
+            if id_ not in ("0", "1", "2", "3") or not re.fullmatch(r"[^\s|]{1,90}", val):
+                return "Riquadro non valido"
+            self.c["casa"][int(id_)] = val
+            salva_config(self.c)
+        elif az == "pip":
+            w = next((x for x in self.finestre.elenco if x["pip"]), None)
+            if val == "chiudi":
+                return self.finestre.agisci(w["id"], "chiudi") if w else None
+            b = self.finestre.del_video(self.s["titolo"])
+            return None if w else self.finestre.apri_pip(b, video.programma("casa-pip"), self.ambiente()) if b else "La scheda del video non è aperta davanti"
+        elif az == "gioco" and self.gioco:
+            w = [x for x in self.finestre.elenco if x["classe"] == f"steam_app_{self.gioco['id']}" or x["titolo"].strip() == self.gioco["nome"]
+                 or funzioni.discende(x["pid"], self.gioco["pid"])]
+            if not w:
+                return "Il gioco non ha ancora una finestra"
+            return self.finestre.agisci(w[0]["id"], "chiudi" if val == "chiudi" else "attiva")
+        elif az == "voce":
+            return self.voce.comando(id_, val)
+        elif az == "pc_fn":
+            a, _, k = id_.partition(":")
+            return self.funzione(k) if a == self.hub.io["id"] else self.hub.chiedi(t="cmd", a=a, az="pc_fn", id=k, val="1").get("e")
+        elif az == "app_fn":
+            return self.funzione(id_)
+        elif az == "app_avvia" and id_ == "pip":
+            w = next((x for x in self.finestre.elenco if x["pip"]), None)
+            if w and w["ridotta"]:
+                self.finestre.chiedi(w["id"], "w.minimized = false;")
+                time.sleep(0.4)
+                self.novita()
+            for f in list(self.scritture) if w else []:
+                f(b"WP\n")
+            return None if w else "Il video in PiP è stato chiuso"
+        elif az in ("app_avvia", "app_chiudi"):
+            a = next((x for x in self.app_def if x["id"] == id_), None)
+            if a:
+                if az == "app_avvia":
+                    cmd = a.get("avvia") or ["gtk-launch", Path(a["desktop"]).name]
+                    return self.lancia(a["nome"], cmd)
+                else:
+                    w = self.finestre.di(a)
+                    if w and not a.get("chiudi"):       # come la X della finestra: l'app puo' chiedere di salvare
+                        for x in w:
+                            self.finestre.agisci(x["id"], "chiudi")
+                    else:
+                        esegui(a.get("chiudi") or ["pkill", "-TERM", "-x", a.get("processo", a["id"])[:15]])
+
+    def scarica_img(self, k, url, lavora):
+        """Chiave dell'immagine, "" finche' non e' pronta: la scarica un altro thread, lo stato non aspetta la rete."""
+        if k in self.img:
+            return k
+        if url and k not in self.scaricando:
+            self.scaricando.add(k)
+
+            def scarica():
+                dati = immagini.leggi_url(url)
+                try:
+                    if dati:
+                        self.metti_img(k, lavora(dati))
+                        self.scaricando.discard(k)
+                        self.novita()
+                except Exception as e:
+                    log("immagine:", url, e)
+            threading.Thread(target=scarica, daemon=True).start()
+        return ""
+
+    def faccia(self, url, lato):
+        if not url.startswith("https://cdn.discordapp.com/"):
+            return ""
+        return self.scarica_img(f"v{lato}" + immagini.chiave("", url.encode()), url, lambda d: immagini.tondo(d, lato))
+
+    def logo(self, url):
+        return self.scarica_img("l" + immagini.chiave("", url.encode()), url, lambda d: immagini.logo(d, 28)) if url.startswith("https://") else ""
+
+    def marchio(self, stato, lato=40):
+        """Logo della distribuzione di un computer, dal suo stato."""
+        nome = stato.get("logo") or pc.logo_da(stato.get("so"))
+        if not re.fullmatch(r"[a-z0-9-]{2,40}", nome or ""):
+            return ""
+        url = f"https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/{nome}.png"
+        return self.scarica_img(f"l{lato}" + immagini.chiave("", url.encode()), url, lambda d: immagini.marchio(d, lato))
+
+    # ---------------------------------------------------------------- finestre di dettaglio
+    def finestra(self, chiave):
+        """Contenuto della finestra aperta sul box: tuple DET, DT, DM, DR, DS, DI, DN, DB (vedi deck/pag_finestra.c)."""
+        cosa, _, resto = chiave.partition(":")
+        if cosa == "guest":
+            g = next((g for g in self.guest if f"{g['tipo']}:{g['id']}" == resto), {})
+            return [(*x, self.marchio(g)) if x[0] == "DET" else x for x in self.finestra_guest(resto)]
+        if cosa == "voce":
+            v = self.voce.stato
+            return [("DET", chiave, "Audio di Discord", "", "", "In chiamata" if v["canale"] else "Fuori chiamata", "34d399" if v["canale"] else "94a3b8"),
+                    ("DT", "Dispositivi"), *self.righe_audio_discord()]
+        if cosa == "pc":
+            return self.finestra_pc(chiave)
+        if cosa == "app":
+            return self.finestra_app(resto)
+        raise ValueError(chiave)
+
+    def finestra_pc(self, chiave):
+        """La scheda di un computer. Di un altro la chiede all'hub, che la chiede a lui; i comandi portano il suo identificativo."""
+        mio = self.hub.io["id"]
+        a = chiave[3:]
+        if a != mio:
+            m = self.hub.chiedi(t="finestra", k=chiave)
+            d = next((d for d in (self.casa_hub() or {}).get("dispositivi", []) if d["id"] == a), None)
+            suo = next((x[2] for x in m.get("v") or [] if x[0] == "DET"), "")
+            for x in m.get("v") or []:
+                if x[0] == "DB" and d and suo:
+                    x[7] = x[7].replace(suo, d["nome"])
+                if x[0] == "DET" and d:        # il nome dato sulla pagina dell'hub, e il logo
+                    x[2:] = [d["nome"], *x[3:7], self.marchio(d["stato"])]
+            return [tuple(x) for x in m["v"]] if m.get("v") else [("DE", m.get("e") or "Quel computer non risponde")]
+        righe = self.macchina.finestra(chiave, self.nome_pc(), lambda op, *d: f"{mio}:{self.offri('pc', op, *d)}", bool(self.svegliare))
+        if SCHERMO:
+            righe[0] += (self.marchio(self.macchina.fisso),)
+        return righe
+
+    def nome_pc(self):
+        return self.c.get("nome_pc") or socket.gethostname()
+
+    def pc_azione(self, op, *d):
+        if op == "finisci":
+            return self.macchina.finisci(*d)
+        if op == "servizio":
+            return self.macchina.riavvia_servizio(d[0])
+        if op == "energia":
+            return self.macchina.alimentazione(d[0])
+
+    def righe_pc(self, c):
+        """I computer per la pagina PC: quelli dell'hub, o solo questo se l'hub manca."""
+        mio, ora = self.hub.io["id"], time.time()
+        D = c["dispositivi"] if c else [{"id": mio, "nome": self.nome_pc(), "vivo": True, "ultimo": ora, "stato": self.macchina.ultimo}]
+        r = []
+        for d in D:
+            s = self.macchina.ultimo if d["id"] == mio else d["stato"]
+            q = limiti.quando(d["ultimo"], ora) if d["ultimo"] and not d["vivo"] else ""
+            quando = "oggi " + q if q.startswith("alle") else q
+            r.append(f"K\t{d['id']}\t{pulisci(d['nome'])}\t{pulisci(s.get('so', ''))}\t{int(d['vivo'])}\t{quando}\t{int(d['id'] == mio)}\t{s.get('cpu', 0)}"
+                     f"\t{s.get('mem', 0)}\t{s.get('maxmem', 0)}\t{s.get('disco', 0)}\t{s.get('temp', -1)}\t{s.get('acceso_da', 0)}\t{s.get('batt', -1)}\t{self.marchio(s)}")
+        return r
+
+    def offri(self, cosa, *dati):
+        if len(self.offerte) > 2000:
+            self.offerte.clear()
+        k = hashlib.sha1(repr((cosa, dati)).encode()).hexdigest()[:12]
+        self.offerte[k] = (cosa, dati)
+        return k
+
+    def righe_audio_discord(self):
+        """Uscita e microfono solo per Discord: la musica resta dov'e'."""
+        r = []
+        for titolo, k, cmd, ico in (("Uscita", "uscite", "uscita", "speaker"), ("Microfono", "microfoni", "microfono", "mic")):
+            if self.voce.stato[k]:
+                r += [("DS", titolo)] + [("DV", "app_fn", self.offri("voce", cmd, x["id"]), x["nome"], int(x["scelto"]), 1, ico) for x in self.voce.stato[k]]
+        return r or [("DN", "Discord non è collegato.")]
+
+    def finestra_app(self, id_):
+        a = next((x for x in self.app_def if x["id"] == id_), None)
+        if not a:
+            raise ValueError(id_)
+        w = self.finestre.di(a)
+        davanti = any(x["attiva"] for x in w)
+        su = next((x["attiva"] for x in self.app if x["id"] == id_), 0)
+        r = [("DET", f"app:{id_}", a["nome"], f"{len(w)} finestre" if len(w) > 1 else "", "",
+              "In primo piano" if davanti else "Aperta" if su else "Chiusa", "34d399" if su else "94a3b8"), ("DT", "Funzioni")]
+        voce = lambda testo, icona, cosa, *d: ("DV", "app_fn", self.offri(cosa, *d), testo, -1, 1, icona)
+        if id_.startswith("discord") or id_.startswith("com.discordapp"):
+            v = self.voce.stato
+            if v["canale"]:
+                r += [("DS", f"In {v['canale']['nome']}"),
+                      ("DV", "app_fn", self.offri("voce", "muto"), "Microfono", int(not v["muto"]), 1, "mic_off" if v["muto"] else "mic"),
+                      ("DV", "app_fn", self.offri("voce", "sordo"), "Cuffie", int(not v["sordo"]), 1, "headset_off" if v["sordo"] else "headphones"),
+                      voce("Esci dalla chiamata", "call_end", "voce", "esci")]
+            if v["uscite"]:
+                r += self.righe_audio_discord()
+        # la finestra a cui si riferiscono comandi e menu: quella scelta dal deck, se no quella attiva
+        q = next((x for x in w if x["id"] == self.scelta.get(id_)), None) or next((x for x in w if x["attiva"]), w[0] if w else None)
+        nomi = finestre.titoli(w, a["nome"])
+        if len(w) > 1:
+            r += [("DS", "Finestre")] + [("DV", "app_fn", self.offri("finestra", id_, x["id"], "attiva"), n, int(x is q), 1,
+                                          "bedtime" if x["ridotta"] else "desktop_windows") for x, n in list(zip(w, nomi))[:12]]
+        if q:
+            f = lambda testo, icona, cosa: voce(testo, icona, "finestra", id_, q["id"], cosa)
+            r += [("DS", nomi[w.index(q)] if len(w) > 1 else "Finestra"),
+                  f("Riporta su", "open_in_new", "attiva") if q["ridotta"] else f("Riduci", "expand_more", "riduci"), f("Ingrandisci", "desktop_windows", "ingrandisci"),
+                  f("Metà sinistra", "arrow_back", "sinistra"), f("Metà destra", "chevron_right", "destra")]
+            if video.cattura_presente() and not q["ridotta"]:
+                r.append(voce("Guarda sul deck", "play_arrow", "guarda", q["id"]))
+            if self.finestre.schermi > 1:
+                r.append(f("Altro schermo", "monitor", "schermo"))
+            if len(w) > 1:
+                r.append(f("Chiudi solo questa", "close", "chiudi"))
+        if id_ == "steam" and (g := funzioni.giochi_steam()):
+            r += [("DS", "Giocati di recente")] + [voce(n, "sports_esports", "esegui", n, ("steam", f"steam://rungameid/{i}")) for n, i in g]
+        az = funzioni.azioni_desktop(a["desktop"]) if a.get("desktop") else []
+        if az:
+            r += [("DS", "Azioni")] + [voce(t, "open_in_new", "esegui", a["nome"], tuple(c)) for t, c in az]
+        fl = funzioni.flussi(a, {str(x["pid"]) for x in w})
+        if fl:
+            muto = all(m for _, m in fl)
+            r += [("DS", "Audio"), ("DV", "app_fn", self.offri("muto", tuple(i for i, _ in fl), not muto), "Suono dell'app", int(not muto), 1,
+                                    "volume_off" if muto else "volume_up")]
+        if len(r) == 2:
+            r.append(("DN", "Questa app non offre altre funzioni."))
+        if w:
+            dove, menu = self.finestre.menu(q["pid"])
+            for titolo, voci in menu:
+                if not voci:
+                    continue
+                r.append(("DT", titolo))
+                sez = ""
+                for i, t, on, spunta, s in voci[:40]:
+                    if s != sez:
+                        r.append(("DS", s or titolo))
+                        sez = s
+                    r.append(("DV", "app_fn", self.offri("menu", q["id"], dove, i, t), t, spunta, int(on), ""))
+        r += [("DB", "app_fn", self.offri("davanti", id_), "Primo piano" if su else "Apri", "open_in_new", "60a5fa", int(not davanti), "", ""),
+              ("DB", "app_chiudi", id_, "Chiudi tutte" if len(w) > 1 else "Chiudi", "close", "f87171", int(bool(su)), f"Chiudere tutte le {len(w)} finestre di {a['nome']}?" if len(w) > 1 else f"Chiudere {a['nome']}?", "")]
+        return r
+
+    def funzione(self, k):
+        cosa, d = self.offerte.get(k, (None, ()))
+        if cosa == "voce":
+            return self.voce.comando(*d)
+        if cosa == "pc":
+            return self.pc_azione(*d)
+        if cosa == "finestra":
+            app, wid, gesto = d
+            self.scelta[app] = wid
+            return self.finestre.agisci(wid, gesto)
+        if cosa == "guarda":
+            return self.guarda(d[0])
+        if cosa == "esegui":
+            return self.lancia(d[0], list(d[1]))
+        if cosa == "muto":
+            for i in d[0]:
+                esegui(["pactl", "set-sink-input-mute", str(i), "1" if d[1] else "0"], 3)
+            return None
+        if cosa == "menu":
+            self.finestre.agisci(d[0], "attiva")     # molte voci agiscono sulla finestra attiva
+            return self.finestre.premi(d[1], d[2])
+        if cosa == "davanti":
+            a = next(x for x in self.app_def if x["id"] == d[0])
+            w = self.finestre.di(a)
+            q = next((x for x in w if x["id"] == self.scelta.get(d[0])), w[0] if w else None)
+            return self.finestre.agisci(q["id"], "attiva") if q else self.comando("app_avvia", d[0], "1")
+        return "Riapri la finestra e riprova"
+
+    def lancia(self, nome, cmd):
+        try:
+            # in uno scope proprio: dentro il servizio di deckd le app morirebbero a ogni suo riavvio
+            if shutil.which("systemd-run"):
+                cmd = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", *cmd]
+            p = subprocess.Popen(cmd, env=self.ambiente(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if p.wait(3) != 0:
+                return f"{nome}: non riuscito"
+        except subprocess.TimeoutExpired:
+            pass                       # il programma e' partito e resta in vita
+        except OSError:
+            return f"{nome}: programma non trovato"
+
+    # ---------------------------------------------------------------- protocollo
+    def istantanea(self, inviate):
+        """Lo stato in righe di testo; prima, in blocchi IMG, le immagini che il box non ha ancora."""
+        ora = time.localtime()
+        _, via = self.rileva_rete()
+        attiva = next((u["nome"] for u in self.uscite if u["attiva"]), "")
+        s = dict(self.s, rete=via, ora=time.strftime("%H:%M"), epoch=int(time.time()),
+                 tz=-time.timezone + (3600 if ora.tm_isdst > 0 else 0),
+                 data=f"{GIORNI[ora.tm_wday]} {ora.tm_mday} {MESI[ora.tm_mon - 1]}",
+                 lum_box=self.c["lum_box"], modo_rete=self.c["modo_rete"], lingua=self.c.get("lingua", "it"),
+                 spegnimento=self.c["spegnimento_s"], versione=VERSIONE,
+                 pc_nome=self.nome_pc(), srv_nome=self.c["server"]["nome"],
+                 pip=next((w["id"] for w in self.finestre.elenco if w["pip"] and not w["ridotta"]), "") if video.cattura_presente() else "",
+                 ia_conf=int(bool(self.c["hub"].get("impronta"))),
+                 pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
+                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join(self.c["casa"]), accento=f"{self.art['accento']:06x}")
+        v = self.voce.stato
+        v_righe = []
+        if v["canale"]:
+            c = v["canale"]
+            v_righe.append(f"V\t{pulisci(c['nome'])}\t{pulisci(c['luogo'])}\t{int(v['muto'])}\t{int(v['sordo'])}\t{c['da']}")
+            v_righe += [f"P\t{pulisci(p['nome'])}\t{self.faccia(p['avatar'], 64)}\t{int(p['parla'])}\t{int(p['muto'] or p['sordo'])}"
+                        for p in v["persone"]]
+        v_righe += [f"R\t{pulisci(a['id'])}\t{pulisci(a['nome'])}\t{self.faccia(a['avatar'], 128)}\t{int(a['gruppo'])}" for a in v["arrivo"]]
+        servono = ([n + self.art["vetro"] for n in immagini.VETRI] if self.art["vetro"] else []) + [self.art["arte"], self.art["sfondo"]] + [a["logo"] for a in self.app]
+        servono += [self.marchio(d["stato"]) for d in (self.casa_hub() or {"dispositivi": []})["dispositivi"]] + [self.marchio(self.macchina.fisso)]
+        servono += [self.marchio(g, n) for g in self.guest for n in (28, 40)]
+        servono += [self.logo(x["url"]) for g in self.guest for x in g["app"]]
+        servono += [self.faccia(p["avatar"], 64) for p in v["persone"]] + [self.faccia(a["avatar"], 128) for a in v["arrivo"]]
+        blocchi = []
+        for k in servono:
+            if k and k not in inviate and k in self.img:
+                larg, alt, fmt, px = self.img[k]
+                blocchi.append(f"IMG\t{k}\t{larg}\t{alt}\t{len(px)}\t{fmt}\n".encode() + px)
+                inviate.add(k)
+        righe = ["BEGIN"]
+        righe += [f"S\t{k}\t{pulisci(v)}" for k, v in s.items()]
+        righe += [f"U\t{pulisci(u['id'])}\t{pulisci(u['nome'])}\t{u['tipo']}\t{u['attiva']}" for u in self.uscite]
+        righe += [f"L\t{pulisci(l['id'])}\t{pulisci(l['nome'])}\t{pulisci(l['stanza'])}\t{l['acceso']}\t{l['lum']}\t{l['dimmer']}"
+                  for l in self.luci]
+        for g in self.guest:
+            app = ",".join(f"{pulisci(a['nome']).replace(',', ' ')}|{self.logo(a['url'])}|{a['agg']}" for a in g["app"])
+            righe.append(f"G\t{g['id']}\t{pulisci(g['nome'])}\t{g['tipo']}\t{g['stato']}\t{g['ip']}\t{g['cpu']}\t{g['ncpu']}"
+                         f"\t{g['mem']}\t{g['maxmem']}\t{g['disco']}\t{g['uptime']}\t{pulisci(g['tag'])}\t{app}\t{self.marchio(g, 28)}\t{self.marchio(g)}")
+        righe += [f"A\t{a['id']}\t{pulisci(a['nome'])}\t{a['logo']}\t{a['attiva']}" for a in self.app]
+        righe += v_righe
+        c = self.casa_hub()
+        if c:
+            i, l, cent = c["ia"], c["ia"]["lavori"], lambda x: -1 if x is None else round(x * 100)
+            tutti = limiti.unisci([self.limiti.dati] + [d["stato"].get("limiti") for d in c["dispositivi"]])
+            righe += [f"Q\t{pulisci(a)}\t{pulisci(b)}\t{r}\t{pulisci(n)}" for a, b, r, n in limiti.righe(tutti)[:3]]
+            righe.append(f"I\t{cent(i['oggi']['costo'])}\t{i['oggi']['token'] // 1000}\t{cent(i['mese']['costo'])}\t{i['mese']['token'] // 1000}"
+                         f"\t{l['ok']}\t{l.get('corso', 0)}\t{l.get('coda', 0)}\t{l.get('fermi', 0)}")
+            righe += [f"M\t{pulisci(m['nome'])}\t{m['richieste']}\t{cent(m['costo'])}" for m in i["modelli"][:6]]
+            righe += [f"J\t{pulisci(j['titolo'])}\t{pulisci(j['stato'])}\t{pulisci(j['modello'])}" for j in l.get("ultimi", [])[:5]]
+        righe += self.righe_pc(c)
+        righe.append("END")
+        return b"".join(blocchi) + ("\n".join(righe) + "\n").encode()
+
+    async def cliente(self, r, w):
+        peer = w.get_extra_info("peername")[0]
+        if not (peer.startswith("192.168.7.") or peer == "127.0.0.1"):
+            w.close()
+            return
+        log("box collegato da", peer)
+        self.ultimo_collegamento = time.time()
+        self.avvii_falliti = 0
+        async def manda_reti():   # le password delle reti solo sul cavo, mai in rete
+            reti = await asyncio.to_thread(self.wifi_rete)
+            w.write("".join(f"WIFI\t{pulisci(x['ssid'])}\t{pulisci(x['password'])}\n" for x in reti).encode())
+        if peer.startswith("192.168.7."):
+            self.tieni_reti = asyncio.create_task(manda_reti())
+
+        inviate, qui = set(), object()
+        self.box_schermo[qui] = True
+        novita = asyncio.Event()
+        ciclo = asyncio.get_running_loop()
+        sveglia = lambda: ciclo.call_soon_threadsafe(novita.set)
+        self.svegliare.add(sveglia)
+        scrivi = lambda b: ciclo.call_soon_threadsafe(w.write, b)
+        self.scritture.add(scrivi)
+        aperta = {"k": "", "ev": asyncio.Event()}
+        code = {"svelta": asyncio.Queue(), "lenta": asyncio.Queue(), "server": asyncio.Queue()}   # un monitor lento non deve fermare il volume
+
+        async def invia():
+            while True:
+                novita.clear()
+                await asyncio.sleep(0.05)      # raffiche di cambiamenti (chi parla) in un invio solo
+                w.write(await asyncio.to_thread(self.istantanea, inviate))
+                await w.drain()
+                try:
+                    await asyncio.wait_for(novita.wait(), 1)
+                except asyncio.TimeoutError:
+                    pass
+
+        async def invia_spettro():
+            while True:
+                await asyncio.sleep(0.033)
+                if self.spettro.proc and self.box_schermo[qui]:
+                    w.write(self.spettro.riga())
+                    await w.drain()
+
+        async def invia_finestra():
+            while True:
+                k = aperta["k"]
+                aperta["ev"].clear()
+                if k:
+                    try:
+                        righe = await asyncio.to_thread(self.finestra, k)
+                    except Exception as e:
+                        log("finestra", k, repr(e))
+                        righe = [("DE", "Dati non disponibili")]
+                    if aperta["k"] == k:
+                        w.write(("\n".join("\t".join(pulisci(x) for x in t) for t in righe) + "\nDF\t" + k + "\n").encode())
+                        await w.drain()
+                try:
+                    await asyncio.wait_for(aperta["ev"].wait(), 3 if k else None)
+                except asyncio.TimeoutError:
+                    pass
+
+        async def esegui_coda(coda):
+            while True:
+                az, id_, val = await coda.get()
+                if az in ("volume", "lum_monitor", "lum_box") and not coda.empty() and coda._queue[0][0] == az:
+                    continue           # conta solo l'ultimo valore del cursore
+                try:
+                    errore = await asyncio.to_thread(self.comando, az, id_, val)
+                    if errore:
+                        log("non riuscito:", az, id_, errore)
+                        w.write(f"N\t{pulisci(errore)}\n".encode())
+                    await asyncio.to_thread(self.aggiorna_dopo, az)
+                    aperta["ev"].set()
+                except Exception as e:
+                    log("comando", az, "errore:", repr(e))
+                    w.write("N\tComando non riuscito\n".encode())
+                novita.set()
+
+        compiti = [asyncio.create_task(c) for c in (invia(), invia_spettro(), invia_finestra(), *(esegui_coda(q) for q in code.values()))]
+        try:
+            while True:
+                riga = await r.readline()
+                if not riga:
+                    break
+                p = riga.decode(errors="replace").rstrip("\n").split("\t")
+                if len(p) != 4 or p[0] != "C":
+                    continue
+                if p[1] == "schermo":
+                    self.box_schermo[qui] = p[3] == "1"
+                    continue
+                if p[1] in ("wifi_salva", "wifi_dimentica"):   # prima del log dei comandi: c'e' la password
+                    asyncio.create_task(asyncio.to_thread(self.wifi_rete, p[1][5:], p[2], p[3]))
+                    continue
+                if p[1] == "finestra":
+                    aperta["k"] = p[2]
+                    aperta["ev"].set()
+                    continue
+                if p[1].startswith("guest_"):
+                    code["server"].put_nowait(p[1:])
+                    continue
+                lento = p[1] in ("lum_monitor", "app_avvia", "app_chiudi", "app_fn", "pc_fn", "luce", "luce_lum", "luci_tutte")
+                code["lenta" if lento else "svelta"].put_nowait(p[1:])
+        except Exception as e:
+            log("collegamento:", e)
+        finally:
+            self.box_schermo.pop(qui, None)
+            self.svegliare.discard(sveglia)
+            for c in compiti:
+                c.cancel()
+            w.close()
+            log("box scollegato")
+
+    def wifi_rete(self, az="", ssid="", pw=""):
+        """Le reti WiFi del box stanno nell'hub; qui ne resta una copia (config 600) per quando l'hub non risponde.
+        Mai nei log. az: "" legge, "salva" o "dimentica"."""
+        try:
+            e = self.hub.chiedi(t="wifi", az=az, ssid=ssid, password=pw)
+            if e.get("e") is None and isinstance(e.get("v"), list):
+                self.c["wifi"] = e["v"]
+                salva_config(self.c)
+        except OSError as e:
+            log("reti WiFi dall'hub:", e)
+            reti = [x for x in self.c.get("wifi", []) if x["ssid"] != ssid]
+            if az == "salva" and 8 <= len(pw) <= 63:
+                reti.append({"ssid": ssid, "password": pw})
+            if az:
+                self.c["wifi"] = reti
+                salva_config(self.c)
+        if az:
+            log("rete WiFi", az, ssid)
+        return [x for x in self.c.get("wifi", []) if x.get("ssid")]
+
+    def aggiorna_dopo(self, az):
+        if az in ("volume", "muto", "uscita"):
+            self.audio()
+        elif az == "media":
+            time.sleep(0.3)
+            self.media()
+        elif az.startswith("luc"):
+            self.luci_raccogli()
+        elif az.startswith("app"):
+            time.sleep(1)
+            self.app_stato()
+        elif az.startswith("guest"):
+            self.server()
+
+    async def ascolta_audio(self):
+        """Legge volume e uscite quando PipeWire segnala un cambiamento, non piu' ogni secondo."""
+        while True:
+            p = None
+            try:
+                await asyncio.to_thread(self.audio)
+                p = await asyncio.create_subprocess_exec("pactl", "subscribe", stdout=asyncio.subprocess.PIPE,
+                                                         stderr=asyncio.subprocess.DEVNULL, env=dict(os.environ, LC_ALL="C"))
+                while riga := await p.stdout.readline():
+                    if b" on sink #" in riga or b" on server" in riga:
+                        await asyncio.sleep(0.1)       # i cambiamenti arrivano a raffica
+                        p.stdout._buffer.clear()
+                        await asyncio.to_thread(self.audio)
+            except Exception as e:
+                log("audio errore:", repr(e))
+            finally:
+                if p and p.returncode is None:
+                    p.kill()
+            await asyncio.sleep(3)
+
+    async def sportello(self):
+        """Socket dell'utente per il lanciatore: un biglietto d'ingresso alla pagina dell'hub."""
+        async def cliente(r, w):
+            await r.readline()
+            try:
+                e = await asyncio.to_thread(self.hub.chiedi, t="biglietto")
+                ip = self.hub.w.get_extra_info("peername")[0]
+                w.write((e["e"] or f"https://{ip}:8770{e['v']}").encode() + b"\n")
+            except OSError:
+                w.write("casa-hub non è collegato\n".encode())
+            w.close()
+        p = voce.percorso().with_name("deckd.sock")
+        p.parent.mkdir(mode=0o700, exist_ok=True)
+        p.unlink(missing_ok=True)
+        srv = await asyncio.start_unix_server(cliente, str(p))
+        p.chmod(0o600)
+        await srv.serve_forever()
+
+    async def ciclo(self, funzione, ogni):
+        while True:
+            try:
+                await asyncio.to_thread(funzione)
+            except Exception as e:
+                log(funzione.__name__, "errore:", e)
+            await asyncio.sleep(ogni)
+
+    # ---------------------------------------------------------------- caricamento del box in FEL
+    def carica_box(self):
+        f = {n: str(DATI / n) for n in ("fw_jump.bin", "Image", "deck.dtb", "tramp.bin")}
+        if not all(Path(p).exists() for p in f.values()):
+            log("file di avvio mancanti in", DATI)
+            return
+        log("box in FEL: carico il sistema")
+        # dopo un caricamento interrotto il BROM ha risposte in coda: si alternano tentativo e lettura
+        for _ in range(6):
+            rc, out = esegui(["xfel", "ddr", "f133"], 30)
+            if rc == 0:
+                break
+            try:
+                log("FEL non risponde, lette", fel.svuota(), "risposte in coda")
+            except OSError as e:
+                log("FEL:", e)
+        else:
+            log("caricamento fallito a ddr", out[-200:])
+            return
+        passi = [("write", "0x40000000", f["fw_jump.bin"]), ("write", "0x43e00000", f["deck.dtb"]),
+                 ("write", "0x43f00000", f["tramp.bin"]), ("write", "0x40200000", f["Image"])]
+        for p in passi:
+            rc, out = esegui(["xfel", *p], 600)
+            if rc != 0:
+                log("caricamento fallito a", p[0], out[-200:])
+                return
+        esegui(["xfel", "write32", "0x20500b4", "0x16aa0001"], 10)
+        esegui(["xfel", "write32", "0x20500b8", "0x16aa00b1"], 10)  # watchdog 16 s: init lo accarezza
+        esegui(["xfel", "exec", "0x43f00000"], 10)
+        self.avviato_alle = time.time()
+        log("box avviato")
+
+    async def sorveglia_fel(self):
+        while True:
+            if self.c.get("caricamento_automatico") and not self.caricamento:
+                rc, out = await asyncio.to_thread(esegui, ["lsusb", "-d", "1f3a:efe8"], 3)
+                if rc == 0 and out.strip() and self.avviato_alle and self.ultimo_collegamento < self.avviato_alle:
+                    self.avvii_falliti += 1   # tornato in FEL senza mai collegarsi dopo l'ultimo avvio
+                    log("avvio senza collegamento n.", self.avvii_falliti)
+                    self.avviato_alle = 0.0
+                if self.avvii_falliti >= 3:
+                    if self.avvii_falliti == 3:
+                        log("3 avvii senza collegamento: smetto di ricaricare il box (serve uno spegnimento fisico)")
+                        self.avvii_falliti += 1
+                elif rc == 0 and out.strip():
+                    self.caricamento = True
+                    try:
+                        await asyncio.to_thread(self.carica_box)
+                    finally:
+                        self.caricamento = False
+                    await asyncio.sleep(20)
+            await asyncio.sleep(3)
+
+    def guardabile(self, wid):
+        w = self.finestre.trova(wid)
+        return bool(w) and not w["ridotta"]
+
+    async def cliente_video(self, r, w):
+        if not w.get_extra_info("peername")[0].startswith(("192.168.7.", "127.0.0.1")):
+            w.close()
+            return
+        await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log)
+
+    async def avvia(self):
+        comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60)]
+        if not SCHERMO:
+            log(f"deckd {VERSIONE} senza schermo")
+            await asyncio.gather(*comuni)
+        srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
+        log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
+        vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)
+        await asyncio.gather(*comuni, srv.serve_forever(), vid.serve_forever(), self.ascolta_audio(), self.voce.ascolta(), self.sportello(), self.ciclo(self.media, 1),
+                             self.ciclo(self.app_stato, 3), self.ciclo(self.server, 10),
+                             self.ciclo(self.luci_raccogli, 5), self.ciclo(self.monitor, 30), self.sorveglia_fel())
+
+
+def apri_hub():
+    """Apre la pagina di casa-hub già entrati: chiede un biglietto al deckd che gira (vedi casa-hub.desktop)."""
+    async def f():
+        r, w = await asyncio.open_unix_connection(str(voce.percorso().with_name("deckd.sock")))
+        w.write(b"biglietto\n")
+        return (await r.readline()).decode().strip()
+    u = asyncio.run(f())
+    subprocess.run(["xdg-open", u] if u.startswith("https://") else ["notify-send", "casa-hub", u or "deckd non risponde"])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["hub"]:
+        apri_hub()
+    else:
+        asyncio.run(Deck().avvia())

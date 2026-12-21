@@ -1,0 +1,61 @@
+#!/bin/busybox sh
+# Avvio del deck sul box CarPlay F133
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+K=/dev/kmsg
+echo "INIT: avvio" > $K
+
+# watchdog armato da deckd al caricamento.
+# Mai collegato dall'avvio: dopo 75 s reinizializzo la USB, dopo 180 s lascio scattare il watchdog (FEL, deckd ricarica).
+# Collegato almeno una volta: il box resta acceso anche se il PC si spegne; ritento la USB ogni 2 minuti.
+collegato() { grep -q "0107A8C0:223D 01" /proc/net/tcp 2>/dev/null; }
+riavvia_usb() {
+	echo "INIT: nessun collegamento, reinizializzo USB e PHY" > $K
+	echo 4100000.usb > /sys/bus/platform/drivers/musb-sunxi/unbind 2>/dev/null
+	echo 4100400.phy > /sys/bus/platform/drivers/sun4i-usb-phy/unbind 2>/dev/null
+	sleep 1
+	echo 4100400.phy > /sys/bus/platform/drivers/sun4i-usb-phy/bind 2>/dev/null
+	echo 4100000.usb > /sys/bus/platform/drivers/musb-sunxi/bind 2>/dev/null
+	i=0; while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
+	ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
+}
+(
+	senza=0; usb_rifatta=0; gia=0
+	while :; do
+		if collegato; then senza=0; usb_rifatta=0; gia=1; else senza=$((senza+3)); fi
+		if [ $gia = 0 ]; then
+			if [ $senza -ge 75 ] && [ $usb_rifatta = 0 ]; then usb_rifatta=1; riavvia_usb; fi
+			if [ $senza -ge 180 ]; then echo "INIT: mai collegato in 3 minuti, lascio scattare il watchdog" > $K; break; fi
+		elif [ $senza -ge 120 ]; then
+			senza=0; riavvia_usb
+		fi
+		devmem 0x20500b0 32 0x14af
+		sleep 3
+	done
+) &
+
+# lo schermo e' del deck: via la console di testo
+for v in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" $v/name 2>/dev/null && echo 0 > $v/bind; done
+dmesg -n 1
+printf '\033[?25l' > /dev/tty0
+
+# rete USB verso il PC
+i=0
+while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
+ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
+ifconfig lo 127.0.0.1 up
+echo "INIT: rete $(ifconfig usb0 | grep -o 'inet addr:[0-9.]*')" > $K
+
+# shell di manutenzione sul solo collegamento USB punto-punto
+telnetd -b 192.168.7.2:2323 -l /bin/sh &  # solo USB: col WiFi sarebbe root senza password per tutta la casa
+
+# WiFi: driver, wpa_supplicant e DHCP; le reti arrivano da deckd o dal deck (/bin/wifi)
+wifi avvia > /dev/null 2>&1 &
+
+# il deck, riavviato se dovesse chiudersi
+( while :; do /bin/deck > /dev/null 2>&1; echo "INIT: deck riavviato" > $K; sleep 1; done ) &
+echo "INIT: deck avviato" > $K
+exec sleep 2147483647

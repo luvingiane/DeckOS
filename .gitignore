@@ -1,0 +1,15 @@
+/deck/lvgl
+/deck/*-obj/
+/deck/shot/
+/deck/deck
+/deck/deck-sim
+/deck/prova-tocco
+*.d
+__pycache__/
+*.bin.tmp
+config.json
+/deck/deck.simboli
+/cattura/casa-cattura
+/cattura/zkde.[ch]
+/cattura/casa-pip
+/cattura/finto.[ch]

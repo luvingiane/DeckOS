@@ -1,0 +1,23 @@
+:root { color-scheme: dark; --f:#0a0e17; --c:#151d2e; --c2:#1f2940; --l:#2a3650; --t:#f1f5f9; --t2:#a3b0c4; --a:#8b9cf9; --ok:#34d399; --ko:#f87171; --am:#fbbf24 }
+* { box-sizing: border-box }
+body { margin:0; background:var(--f); color:var(--t); font:16px/1.5 Inter,system-ui,sans-serif }
+main { max-width:1040px; margin:0 auto; padding:24px 20px 80px } main.stretta { max-width:420px; padding-top:12vh }
+header { display:flex; align-items:center; gap:24px; flex-wrap:wrap; margin-bottom:24px }
+h1 { font-size:22px; margin:0 } h2 { font-size:19px; margin:32px 0 12px } h3 { font-size:16px; margin:0 }
+nav { display:flex; gap:4px; flex-wrap:wrap }
+.carta { background:var(--c); border:1px solid var(--l); border-radius:16px; padding:18px 20px; margin-bottom:12px }
+.riga { display:flex; align-items:center; gap:14px; flex-wrap:wrap } .riga > .cresce { flex:1; min-width:180px } .giu { margin-top:16px; gap:10px }
+.p { color:var(--t2); font-size:14px; margin:2px 0 0 } .num { font-variant-numeric:tabular-nums }
+.punto { width:10px; height:10px; border-radius:50%; background:#4b5b78; flex:none } .punto.su { background:var(--ok) } .punto.attesa { background:var(--am) }
+button { font:inherit; color:var(--t); background:var(--c2); border:1px solid var(--l); border-radius:10px; padding:9px 16px; cursor:pointer; min-height:42px }
+nav button { background:none; color:var(--t2); border-color:transparent; padding:10px 14px } nav button[aria-current=page] { background:var(--c2); color:var(--t) }
+button.forte { background:var(--a); color:#0b1020; border-color:var(--a); font-weight:600 } button.via { color:var(--ko) }
+:focus-visible { outline:2px solid var(--a); outline-offset:2px }
+label { display:block; font-size:14px; color:var(--t2); margin:12px 0 4px } label.spunta { display:flex; gap:10px; align-items:center; color:var(--t); margin:6px 0; font-size:15px; min-height:32px }
+input:not([type=checkbox]) { font:inherit; width:100%; color:var(--t); background:var(--f); border:1px solid #46557a; border-radius:10px; padding:10px 12px }
+input[type=checkbox] { width:20px; height:20px; accent-color:var(--a) }
+table { width:100%; border-collapse:collapse } td,th { text-align:left; padding:9px 8px; border-bottom:1px solid var(--l) } th { color:var(--t2); font-weight:500; font-size:14px }
+td.num,th.num { text-align:right } .grandi { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px } .grandi b { display:block; font-size:30px }
+pre { font:13px/1.5 ui-monospace,monospace; background:var(--f); border-radius:8px; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere }
+#esito { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--c2); border:1px solid var(--l); border-radius:12px; padding:12px 20px; max-width:90vw }
+details summary { cursor:pointer; color:var(--t2); padding:8px 0 }

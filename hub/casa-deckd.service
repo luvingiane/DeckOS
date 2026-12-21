@@ -1,0 +1,11 @@
+[Unit]
+Description=deckd: questo computer nel pannello di casa
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env python3 %h/.local/share/casa-deck/app/deckd.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

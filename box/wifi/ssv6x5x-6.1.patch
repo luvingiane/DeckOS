@@ -1,0 +1,45 @@
+diff --git a/Makefile b/Makefile
+index 26bf26c..6729165 100644
+--- a/Makefile
++++ b/Makefile
+@@ -103,7 +103,9 @@ endif
+ 
+ ifeq ($(findstring -DSSV_SUPPORT_SSV6006, $(ccflags-y)), -DSSV_SUPPORT_SSV6006)
+ 
++ifneq ($(SSV_USB),)
+ KERN_SRCS += hwif/usb/usb.c
++endif
+ KERN_SRCS += smac/hal/ssv6006c/ssv6006_common.c
+ KERN_SRCS += smac/hal/ssv6006c/ssv6006C_mac.c
+ KERN_SRCS += smac/hal/ssv6006c/ssv6006_phy.c
+diff --git a/hwif/usb/usb.h b/hwif/usb/usb.h
+index 14fccf1..6e58915 100644
+--- a/hwif/usb/usb.h
++++ b/hwif/usb/usb.h
+@@ -76,7 +76,12 @@ struct ssv6xxx_usb_work_struct {
+     struct ssv6xxx_usb_glue *glue;
+ };
+ #if (defined(CONFIG_SSV_SUPPORT_ANDROID)||defined(CONFIG_SSV_BUILD_AS_ONE_KO))
++#ifdef SSV_USB
+ int ssv6xxx_usb_init(void);
+ void ssv6xxx_usb_exit(void);
++#else       /* il chip del box e' su SDIO */
++static inline int ssv6xxx_usb_init(void) { return 0; }
++static inline void ssv6xxx_usb_exit(void) { }
++#endif
+ #endif
+ #endif
+diff --git a/smac/dev.c b/smac/dev.c
+index b6814c7..869157b 100644
+--- a/smac/dev.c
++++ b/smac/dev.c
+@@ -4539,7 +4539,9 @@ out:
+         .suspend = ssv6xxx_suspend,
+         .resume = ssv6xxx_resume,
+ #endif
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 2, 0)      /* prima mac80211 passa da .tx e questa funzione non c'e' */
+         .wake_tx_queue = ieee80211_handle_wake_tx_queue,
++#endif
+         //.wake_tx_queue = NULL,
+         /* Use mac80211 emulation for single-channel hardware */
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)

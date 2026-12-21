@@ -1,0 +1,236 @@
+/* Discord: la chiamata in corso, in Casa al posto di App e Schermi, e l'avviso di chiamata in arrivo sopra a tutto. */
+#include <time.h>
+static lv_obj_t *vo_box, *vo_durata, *arr_box;
+static char arr_mostrata[40], arr_chiusa[32];
+
+static void su_voce_cmd(lv_event_t *e)
+{
+	const char *c = lv_event_get_user_data(e);
+	if (!strcmp(c, "audio")) { ui_finestra_apri("voce:audio", "Audio di Discord"); return; }
+	if (!strcmp(c, "muto")) S.voce_muto = !S.voce_muto;      /* risposta immediata, poi conferma Discord */
+	if (!strcmp(c, "sordo")) S.voce_sordo = !S.voce_sordo;
+	deck_comando("voce", c, "");
+	ui_aggiorna(&S);
+}
+
+static void durata_voce(void)
+{
+	if (!vo_box || !S.voce || !S.voce_da) return;
+	long s = (long)time(NULL) - S.voce_da;
+	if (s < 0) s = 0;
+	if (s >= 3600) testo_fmt(vo_durata, "%ld:%02ld:%02ld", s / 3600, s / 60 % 60, s % 60);
+	else testo_fmt(vo_durata, "%ld:%02ld", s / 60, s % 60);
+}
+
+static void bottone_voce(lv_obj_t *p, int x, const char *ico, uint32_t col, int opa, const char *cosa)
+{
+	lv_obj_t *b = base(p);
+	lv_obj_set_size(b, 90, 54);
+	lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, 0);
+	lv_obj_set_style_radius(b, 27, 0);
+	lv_obj_set_style_bg_color(b, C(col), 0);
+	lv_obj_set_style_bg_opa(b, opa, 0);
+	lv_obj_center(etichetta(b, &i_28, opa == LV_OPA_COVER ? 0xFFFFFF : col, ico));
+	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(b, su_voce_cmd, LV_EVENT_CLICKED, (void *)cosa);
+}
+
+static void riempi_voce(void)
+{
+	if (vo_box) lv_obj_delete(vo_box);
+	vo_box = NULL;
+	if (!S.voce) return;
+	vo_box = scheda(casa_p, RIQ_P + RIQ_W, 226);
+	vetro(vo_box, 0);
+	lv_obj_set_pos(vo_box, PAG_X + 2 * RIQ_P, 362);
+	lv_obj_t *l = riga1(vo_box, &f_s20, C_TXT, 300);
+	lv_label_set_text(l, S.voce_canale);
+	if (S.voce_luogo[0]) {
+		l = riga1(vo_box, &f_r14, C_TXT2, 300);
+		lv_label_set_text(l, S.voce_luogo);
+		lv_obj_set_pos(l, 0, 26);
+	}
+	vo_durata = etichetta(vo_box, &f_s16, C_OK, "");
+	lv_obj_align(vo_durata, LV_ALIGN_TOP_RIGHT, 0, 4);
+	int n = S.n_pers > 6 ? 5 : S.n_pers;
+	for (int i = 0; i < n; i++) {
+		persona_t *p = &S.pers[i];
+		lv_obj_t *a = base(vo_box);
+		lv_obj_set_size(a, 64, 64);
+		lv_obj_set_pos(a, i * 66, 54);
+		lv_obj_set_style_radius(a, 32, 0);
+		lv_obj_set_style_bg_color(a, C(0x3A4966), 0);
+		lv_obj_set_style_bg_opa(a, LV_OPA_COVER, 0);
+		const lv_image_dsc_t *d = deck_immagine(p->logo);
+		if (d) { lv_obj_t *im = lv_image_create(a); lv_image_set_src(im, d); }
+		else {
+			char iniz[8] = "";
+			int k = 1;
+			while (k < 4 && (p->nome[k] & 0xC0) == 0x80) k++;    /* un carattere UTF-8 intero */
+			memcpy(iniz, p->nome, p->nome[0] ? k : 0);
+			lv_obj_center(etichetta(a, &f_s26, C_TXT, iniz));
+		}
+		if (p->parla) {    /* chi parla: anello verde, disegnato sopra all'avatar */
+			lv_obj_t *r = base(a);
+			lv_obj_set_size(r, 64, 64);
+			lv_obj_set_style_radius(r, 32, 0);
+			lv_obj_set_style_border_width(r, 5, 0);
+			lv_obj_set_style_border_color(r, C(0x23A55A), 0);
+			lv_obj_set_style_border_opa(r, LV_OPA_COVER, 0);
+		}
+		if (p->muto) {
+			lv_obj_t *m = base(a);
+			lv_obj_set_size(m, 26, 26);
+			lv_obj_align(m, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+			lv_obj_set_style_radius(m, 13, 0);
+			lv_obj_set_style_bg_color(m, C(0x141C2C), 0);
+			lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
+			lv_obj_center(etichetta(m, &i_22, C_KO, ICO_MIC_OFF));
+		}
+	}
+	if (S.n_pers > n) {
+		l = etichetta(vo_box, &f_s20, C_TXT2, "");
+		lv_label_set_text_fmt(l, "+%d", S.n_pers - n);
+		lv_obj_set_pos(l, n * 66 + 8, 74);
+	}
+	bottone_voce(vo_box, 0, S.voce_muto ? ICO_MIC_OFF : ICO_MIC, S.voce_muto ? C_KO : 0xFFFFFF, 36, "muto");
+	bottone_voce(vo_box, 102, S.voce_sordo ? ICO_HEADSET_OFF : ICO_HEADPHONES, S.voce_sordo ? C_KO : 0xFFFFFF, 36, "sordo");
+	bottone_voce(vo_box, 204, ICO_SPEAKER, 0xFFFFFF, 36, "audio");
+	bottone_voce(vo_box, 306, ICO_CALL_END, 0xDA373C, LV_OPA_COVER, "esci");
+	premibili(vo_box);
+	durata_voce();
+}
+
+/* ---- gioco e musica insieme: la musica tiene il pannello grande, il gioco ha una scheda.
+ * A destra; a sinistra se a destra c'e' la chiamata. I riquadri coperti si nascondono. */
+static lv_obj_t *gi_box, *gi_tempo;
+
+static void tempo_gioco(void)
+{
+	if (!gi_box) return;
+	tempo_gioco_testo(gi_tempo);
+}
+
+static void disponi_casa(int pc)
+{
+	int g = pc && S.gioco[0] && (S.titolo[0] || S.in_riproduzione);
+	static char firma[200];
+	char b[200];
+	snprintf(b, sizeof b, "%d%d%s|%s", g, S.voce, S.gioco, S.gioco_amici);
+	if (!cambiata(firma, sizeof firma, b)) { tempo_gioco(); return; }
+	for (int i = 0; i < 4; i++) mostra(casa_tile[i], i < 2 ? !(g && S.voce) : !(g || S.voce));
+	if (gi_box) lv_obj_delete(gi_box);
+	gi_box = NULL;
+	if (!g) return;
+	gi_box = scheda(casa_p, RIQ_P + RIQ_W, 226);
+	vetro(gi_box, 0);
+	lv_obj_set_pos(gi_box, PAG_X + (S.voce ? 0 : 2 * RIQ_P), 362);
+	etichetta(gi_box, &i_40, C_OK, ICO_SPORTS_ESPORTS);
+	lv_obj_t *l;
+	if (S.gioco_amici[0]) {
+		l = riga1(gi_box, &f_r16, C_TXT2, 336);
+		lv_label_set_text_fmt(l, "Anche %s", S.gioco_amici);
+		lv_obj_set_pos(l, 56, 11);
+	}
+	l = riga1(gi_box, &f_s26, C_TXT, 396);
+	lv_label_set_text(l, S.gioco);
+	lv_obj_set_pos(l, 0, 52);
+	gi_tempo = riga1(gi_box, &f_r16, C_TXT2, 396);
+	lv_obj_set_pos(gi_tempo, 0, 88);
+	static const char *T[2] = { "Vai al gioco", "Chiudi" };
+	for (int i = 0; i < 2; i++) {
+		lv_obj_t *p = pulsante(gi_box, i ? 140 : 244, 54, i ? C_KO : 0xFFFFFF, i ? 40 : 30, i ? C_KO : C_TXT, T[i]);
+		lv_obj_align(p, i ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
+		lv_obj_add_event_cb(p, su_gioco, LV_EVENT_CLICKED, (void *)(i ? "chiudi" : "apri"));
+	}
+	premibili(gi_box);
+	tempo_gioco();
+}
+
+/* ---- in arrivo */
+static void su_chiamata(lv_event_t *e)
+{
+	const char *cosa = lv_event_get_user_data(e);
+	snprintf(arr_chiusa, sizeof arr_chiusa, "%s", S.arr_id);   /* sparisce subito, senza aspettare Discord */
+	char id[32];
+	snprintf(id, sizeof id, "%s", S.arr_id);
+	deck_comando("voce", cosa, id);
+	ui_aggiorna(&S);
+}
+
+static void anim_squillo(void *o, int32_t v) { lv_obj_set_style_outline_pad(o, v, 0); lv_obj_set_style_outline_opa(o, 200 - v * 8, 0); }
+
+static void mostra_chiamata(void)
+{
+	deck_sveglia();
+	arr_box = base(lv_layer_top());
+	lv_obj_set_size(arr_box, 1024, 600);
+	lv_obj_set_style_bg_color(arr_box, C(0), 0);
+	lv_obj_set_style_bg_opa(arr_box, 190, 0);
+	lv_obj_add_flag(arr_box, LV_OBJ_FLAG_CLICKABLE);     /* sotto non si tocca niente per sbaglio */
+	lv_obj_t *p = scheda(arr_box, 600, 440);
+	lv_obj_center(p);
+	lv_obj_t *a = base(p);
+	lv_obj_set_size(a, 128, 128);
+	lv_obj_align(a, LV_ALIGN_TOP_MID, 0, 28);
+	lv_obj_set_style_radius(a, 64, 0);
+	lv_obj_set_style_bg_color(a, C(0x3A4966), 0);
+	lv_obj_set_style_bg_opa(a, LV_OPA_COVER, 0);
+	lv_obj_set_style_outline_width(a, 4, 0);
+	lv_obj_set_style_outline_color(a, C(0x23A55A), 0);
+	const lv_image_dsc_t *d = deck_immagine(S.arr_logo);
+	if (d) { lv_obj_t *im = lv_image_create(a); lv_image_set_src(im, d); }
+	else lv_obj_center(etichetta(a, &i_72, C_TXT, ICO_CALL));
+	lv_anim_t n;
+	lv_anim_init(&n);
+	lv_anim_set_var(&n, a);
+	lv_anim_set_values(&n, 0, 24);
+	lv_anim_set_duration(&n, 1100);
+	lv_anim_set_repeat_count(&n, LV_ANIM_REPEAT_INFINITE);
+	lv_anim_set_exec_cb(&n, anim_squillo);
+	lv_anim_start(&n);
+	lv_obj_t *l = riga1(p, &f_b40, C_TXT, 540);
+	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	lv_label_set_text(l, S.arr_nome);
+	lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 196);
+	l = etichetta(p, &f_r20, C_TXT2, S.arr_gruppo ? "Chiamata di gruppo su Discord" : "Chiamata su Discord");
+	lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 250);
+	for (int i = 0; i < 2; i++) {
+		lv_obj_t *b = base(p);
+		lv_obj_set_size(b, 262, 84);
+		lv_obj_align(b, i ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
+		lv_obj_set_style_radius(b, 42, 0);
+		lv_obj_set_style_bg_color(b, C(i ? 0x23A55A : 0xDA373C), 0);
+		lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+		lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		lv_obj_set_style_pad_column(b, 12, 0);
+		etichetta(b, &i_40, 0xFFFFFF, i ? ICO_CALL : ICO_CALL_END);
+		etichetta(b, &f_s26, 0xFFFFFF, i ? "Rispondi" : "Rifiuta");
+		lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_event_cb(b, su_chiamata, LV_EVENT_CLICKED, (void *)(i ? "rispondi" : "rifiuta"));
+	}
+	entra(p, 50, 220);
+	premibili(p);
+}
+
+static void aggiorna_voce(int pc)
+{
+	static char firma[1024];
+	char b[1024];
+	if (!pc) { S.voce = 0; S.n_pers = 0; S.arr_id[0] = 0; }
+	int l = snprintf(b, sizeof b, "%d|%s|%s|%d%d|", S.voce, S.voce_canale, S.voce_luogo, S.voce_muto, S.voce_sordo);
+	for (int i = 0; i < S.n_pers && l < (int)sizeof b - 80; i++)
+		l += snprintf(b + l, sizeof b - l, "%s%d%d%d|", S.pers[i].nome, S.pers[i].parla, S.pers[i].muto, deck_immagine(S.pers[i].logo) != NULL);
+	if (cambiata(firma, sizeof firma, b)) riempi_voce();
+	disponi_casa(pc);
+
+	/* in arrivo: una volta sola per chiamata; se smette di squillare sparisce da se' */
+	if (!S.arr_id[0]) arr_chiusa[0] = 0;
+	char k[40] = "";
+	if (S.arr_id[0] && strcmp(S.arr_id, arr_chiusa)) snprintf(k, sizeof k, "%.28s%d", S.arr_id, deck_immagine(S.arr_logo) != NULL);
+	if (!strcmp(k, arr_mostrata) || (arr_box && dito_giu() && k[0])) return;
+	if (arr_box) { lv_obj_delete(arr_box); arr_box = NULL; }
+	snprintf(arr_mostrata, sizeof arr_mostrata, "%s", k);
+	if (k[0]) mostra_chiamata();
+}

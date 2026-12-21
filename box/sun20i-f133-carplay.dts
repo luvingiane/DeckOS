@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: (GPL-2.0+ or MIT)
+/dts-v1/;
+
+#include "sun20i-d1.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "Box CarPlay F133-B (F18_V21)";
+	compatible = "allwinner,sun20i-d1";
+
+	aliases {
+		serial0 = &uart0;
+		mmc0 = &mmc0;   /* nomi fissi: la SD e' sempre mmcblk0 */
+		mmc1 = &mmc1;
+	};
+
+	chosen {
+		/* nessuna UART: console sul pannello (tty0); gadget USB dal firmware iniziale */
+		bootargs = "console=tty0 loglevel=7 earlycon=sbi panic=3 drm_kms_helper.drm_fbdev_overalloc=200 printk.time=1 g_ether.dev_addr=02:ca:fe:00:00:02 g_ether.host_addr=02:ca:fe:00:00:01";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x40000000 0x04000000>;	/* 64 MB (rilevati con xfel) */
+	};
+
+	/* il chip WiFi e' sempre alimentato: nessun piedino d'accensione (verificato con box/wifi/sdio_prova.c) */
+	vcc_3v3: vcc-3v3 {   /* SD dello slot: alimentata sempre */
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	vcc_wifi: vcc-wifi {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-wifi";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 7 50000 0>;	/* PWM7 su PD22, 50 kHz */
+		enable-gpios = <&pio 6 15 GPIO_ACTIVE_HIGH>;	/* PG15 */
+		brightness-levels = <0 100>;
+		num-interpolated-steps = <100>;
+		default-brightness-level = <80>;
+	};
+};
+
+&de {
+	status = "okay";
+};
+
+&dsi {
+	pinctrl-0 = <&dsi_4lane_pins>;
+	pinctrl-names = "default";
+	vcc-dsi-supply = <&reg_aldo>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "he,he0801a068";
+		reg = <0>;
+		backlight = <&backlight>;
+		reset-gpios = <&pio 6 14 GPIO_ACTIVE_LOW>;	/* PG14 */
+		power-gpios = <&pio 3 19 GPIO_ACTIVE_HIGH>;	/* PD19 */
+		avdd-gpios = <&pio 1 3 GPIO_ACTIVE_HIGH>;	/* PB3 */
+	};
+};
+
+&pwm {
+	pinctrl-0 = <&pwm7_pd22_pin>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&usbphy {
+	status = "okay";
+};
+
+/* usato da OpenSBI per il reboot: panic -> reset -> la SD riporta il box in FEL */
+&wdt {
+	status = "okay";
+};
+
+/* LDO analogico interno: alimenta il DPHY MIPI. Senza consumatori il kernel lo spegne dopo 30 s e il display muore */
+&reg_aldo {
+	regulator-always-on;
+};
+
+/* touch: I2C3 su PG10 (SCL) / PG11 (SDA), indirizzo 0x5d (tipico Goodix GT911); IRQ PG7, reset PG8 */
+&pio {
+	i2c3_pg10_pins: i2c3-pg10-pins {
+		pins = "PG10", "PG11";
+		function = "i2c3";
+		bias-pull-up;
+	};
+};
+
+&i2c3 {
+	pinctrl-0 = <&i2c3_pg10_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	touchscreen@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		interrupt-parent = <&pio>;
+		interrupts = <6 7 IRQ_TYPE_EDGE_RISING>;
+		irq-gpios = <&pio 6 7 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&pio 6 8 GPIO_ACTIVE_HIGH>;
+		touchscreen-size-x = <1024>;
+		touchscreen-size-y = <600>;
+		/* nessuna inversione: il ctp_revert_x_flag del Melis non vale per Linux (verificato a occhio) */
+	};
+};
+
+/* microSD dello slot (PF0-PF5): da qui parte il box; Linux la scrive per aggiornarsi */
+&mmc0 {
+	pinctrl-0 = <&mmc0_pins>;
+	pinctrl-names = "default";
+	vmmc-supply = <&vcc_3v3>;
+	vqmmc-supply = <&vcc_3v3>;
+	bus-width = <4>;
+	broken-cd;
+	no-sdio;
+	no-mmc;
+	status = "okay";
+};
+
+/* WiFi iComm SV6256P (3030:3030) su SDIO, PG0-PG5 */
+&mmc1 {
+	pinctrl-0 = <&mmc1_pins>;
+	pinctrl-names = "default";
+	vmmc-supply = <&vcc_wifi>;
+	vqmmc-supply = <&vcc_wifi>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	non-removable;
+	no-sd;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	status = "okay";
+};

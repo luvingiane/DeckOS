@@ -1,0 +1,19 @@
+# Su un server di casa (una LXC va benissimo). Le porte solo sulla LAN e su Tailscale, mai su 0.0.0.0.
+services:
+  casa-hub:
+    build: { context: .., dockerfile: hub/Dockerfile }
+    image: casa-hub:locale
+    container_name: casa-hub
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    volumes: ["../../dati:/data"]
+    ports:
+      - "${HUB_IP:?indirizzo LAN o Tailscale dell'hub}:8770:8770"
+      - "${HUB_IP}:8771:8771"
+    environment:
+      - HUB_INDIRIZZI=${HUB_IP}

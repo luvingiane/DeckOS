@@ -1,0 +1,36 @@
+diff --git a/drivers/gpu/drm/drm_gem_dma_helper.c b/drivers/gpu/drm/drm_gem_dma_helper.c
+index f6901ff97..30a758806 100644
+--- a/drivers/gpu/drm/drm_gem_dma_helper.c
++++ b/drivers/gpu/drm/drm_gem_dma_helper.c
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <linux/dma-buf.h>
++#include <linux/dma-map-ops.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/export.h>
+ #include <linux/mm.h>
+@@ -540,9 +541,20 @@ int drm_gem_dma_mmap(struct drm_gem_dma_object *dma_obj, struct vm_area_struct *
+ 				     vma, vma->vm_end - vma->vm_start,
+ 				     virt_to_page(dma_obj->vaddr));
+ 	} else {
+-		ret = dma_mmap_wc(dma_obj->base.dev->dev, vma, dma_obj->vaddr,
+-				  dma_obj->dma_addr,
+-				  vma->vm_end - vma->vm_start);
++		/*
++		 * deck: map the pages cacheable, userspace cleans the lines it writes (th.dcache.cva).
++		 * The display sits behind the IOMMU: dma_addr is an IOVA, the pages come from the vmap.
++		 */
++		struct page **pages = dma_common_find_pages(dma_obj->vaddr);
++
++		if (pages) {
++			vma->vm_page_prot = vm_get_page_prot(vma->vm_flags);
++			ret = vm_map_pages(vma, pages, PAGE_ALIGN(dma_obj->base.size) >> PAGE_SHIFT);
++		} else {
++			ret = dma_mmap_wc(dma_obj->base.dev->dev, vma, dma_obj->vaddr,
++					  dma_obj->dma_addr,
++					  vma->vm_end - vma->vm_start);
++		}
+ 	}
+ 	if (ret)
+ 		drm_gem_vm_close(vma);
