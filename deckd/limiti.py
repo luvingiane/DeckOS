@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -50,7 +51,7 @@ def claude():
         return None
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))}
     p = subprocess.run([exe, "-p", "/usage", "--output-format", "json", "--no-session-persistence", "--setting-sources", ""],
-                       capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=env, cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+                       capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=env, cwd=os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
     f = leggi_testo(str(json.loads(p.stdout).get("result", "")))
     if f:
         return {"finestre": f, "stato": ""}

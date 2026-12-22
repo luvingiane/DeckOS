@@ -16,7 +16,7 @@
 
 	chosen {
 		/* nessuna UART: console sul pannello (tty0); gadget USB dal firmware iniziale */
-		bootargs = "console=tty0 loglevel=7 earlycon=sbi panic=3 drm_kms_helper.drm_fbdev_overalloc=200 printk.time=1 g_ether.dev_addr=02:ca:fe:00:00:02 g_ether.host_addr=02:ca:fe:00:00:01";
+		bootargs = "console=tty0 loglevel=7 earlycon=sbi panic=3 drm_kms_helper.drm_fbdev_overalloc=200 printk.time=1 g_ncm.dev_addr=02:ca:fe:00:00:02 g_ncm.host_addr=02:ca:fe:00:00:01";
 	};
 
 	memory@40000000 {

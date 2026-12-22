@@ -35,7 +35,16 @@ import video
 import pc
 # su una macchina senza schermo collegato (un Raspberry, un server) queste librerie possono mancare: resta il resto,
 # pannello del box compreso (computer, server, luci e IA arrivano dall'hub)
-try:
+WIN = sys.platform == "win32"
+if WIN:
+    import win          # il ramo Windows: media SMTC, volume WASAPI, psutil. Gira come utente, senza desktop Linux
+    try:
+        import gta      # il gioco (facoltativo): riquadro, prestazioni, secondo schermo
+    except ImportError:
+        gta = None
+    SCHERMO = False
+else:
+  try:
     import fel
     import finestre
     import funzioni
@@ -43,7 +52,7 @@ try:
     import voce
     # un desktop vero ha anche l'audio di PipeWire: un Raspberry o un server le librerie possono averle, l'audio no
     SCHERMO = bool(shutil.which("wpctl") and shutil.which("pactl"))
-except (ImportError, ValueError):
+  except (ImportError, ValueError):
     SCHERMO = False
 try:
     import immagini          # Pillow: senza, il pannello va lo stesso, solo senza loghi
@@ -62,9 +71,9 @@ class SenzaDesktop:
         return lambda *a, **k: None
 
 VERSIONE = "2.0"
-CONF_DIR = Path.home() / ".config" / "carplay-deck"
+CONF_DIR = win.casa() if WIN else Path.home() / ".config" / "carplay-deck"
 CONF = CONF_DIR / "config.json"
-DATI = Path.home() / ".local" / "share" / "carplay-deck"
+DATI = CONF_DIR / "dati" if WIN else Path.home() / ".local" / "share" / "carplay-deck"
 PORTA = 8765
 BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio", "airplay_s", "vetro_modo")
 CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio"]   # i riquadri di Casa: quattro, sei in griglia 2x3   # impostazioni del box, non del PC: uguali su ogni deckd
@@ -181,7 +190,9 @@ class Deck(Casa):
             self.voce = voce.Discord(self.novita)
         else:
             self.lettori = self.spettro = self.finestre = self.voce = SenzaDesktop()
-            if "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
+            if WIN:
+                self.lettori, self.volume_win = win.Lettori(lambda: self.c.get("pausa_s", 600)), win.Volume()
+            elif "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
                 # di solito sul bus di sistema; se shairport gira come servizio dell'utente, su quello di sessione
                 for sistema in (True, False):
                     try:
@@ -192,9 +203,10 @@ class Deck(Casa):
                             break
                     except Exception as e:
                         log("AirPlay non leggibile sul bus", "di sistema" if sistema else "di sessione", repr(e))
+        self.gta = gta.Gioco(self.c, log) if WIN and gta else None
         self.remoto = None         # id del computer la cui sessione AirPlay e' nel pannello, se in locale tace
         self.lettore_scelto = ""   # scelto a mano dalla lista del box: "loc:<bus>" o "pc:<id>"
-        self.macchina, self.registri, self.ia_mandata = pc.Macchina(), ia.Registri(), 0
+        self.macchina, self.registri, self.ia_mandata = (win.Macchina() if WIN else pc.Macchina()), ia.Registri(), 0
         v = Path(__file__).with_name("VERSIONE")
         self.hub = collegamento.Collegamento(
             self.c["hub"], collegamento.identita(CONF_DIR),
@@ -328,6 +340,11 @@ class Deck(Casa):
             return 0
 
     def audio(self):
+        if WIN:
+            v = self.volume_win.leggi()
+            if v:
+                self.s["volume"], self.s["muto"] = v
+            return
         rc, out = esegui(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], 3)
         if rc == 0 and "Volume:" in out:
             self.s["volume"] = round(float(out.split()[1]) * 100)
@@ -458,8 +475,8 @@ class Deck(Casa):
             self.s.update(comandi=1, play=0, titolo="", artista="", album="", player="", pos=-1, durata=0, misto=-1, ripeti=-1,
                           avanti=0, indietro=0, video=0)
         # se non suona niente ma si gioca, il pannello di Casa e lo sfondo sono del gioco
-        if SCHERMO and time.monotonic() - self.gioco_letto > 5:
-            self.gioco, self.gioco_letto = funzioni.gioco_in_corso(), time.monotonic()
+        if (SCHERMO or WIN) and time.monotonic() - self.gioco_letto > 5:
+            self.gioco, self.gioco_letto = (self.gta.gioco() if self.gta else None) if WIN else funzioni.gioco_in_corso(), time.monotonic()
         g = self.gioco or {}
         self.s.update(gioco=g.get("nome", ""), gioco_id=g.get("id", ""), gioco_da=g.get("da", 0), gioco_min=g.get("minuti", 0),
                       gioco_amici=steam.elenco((self.casa_hub() or {}).get("amici", {}).get(g.get("id"), [])))
@@ -538,6 +555,9 @@ class Deck(Casa):
         return app
 
     def app_stato(self):
+        if WIN:     # niente dock da leggere: l'app e' GTA VI, accesa se il gioco gira
+            self.app = [{"id": "gta", "nome": gta.NOME, "logo": "", "attiva": 2 if self.gta.processo() else 0}] if self.gta else []
+            return
         if not self.app_def or time.time() - getattr(self, "app_letto", 0) > 300:
             defs = self.app_fissate() if self.c["app"] == "auto" else list(self.c["app"])
             defs += self.c.get("app_extra", [])
@@ -598,7 +618,12 @@ class Deck(Casa):
     def comando(self, az, id_, val):
         """Esegue un comando del box. Torna None, oppure il testo da mostrare se non e' riuscito."""
         log("comando", az, id_, val)
-        if az == "volume":
+        if WIN and az in ("volume", "muto"):
+            try:
+                self.volume_win.imposta(val) if az == "volume" else self.volume_win.muto()
+            except Exception as e:
+                return f"Volume non raggiungibile ({e.__class__.__name__})"
+        elif az == "volume":
             esegui(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{max(0, min(100, int(val))) / 100:.2f}"])
         elif az == "muto":
             esegui(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
@@ -675,6 +700,10 @@ class Deck(Casa):
                 return self.finestre.agisci(w["id"], "chiudi") if w else None
             b = self.finestre.del_video(self.s["titolo"])
             return None if w else self.finestre.apri_pip(b, video.programma("casa-pip"), self.ambiente()) if b else "La scheda del video non è aperta davanti"
+        elif WIN and self.gta and az == "gioco":
+            return self.gta.agisci("chiudi") if val == "chiudi" else None if self.gioco else self.gta.agisci("avvia")
+        elif WIN and self.gta and az in ("app_avvia", "app_chiudi") and id_ == "gta":
+            return self.gta.agisci("avvia" if az == "app_avvia" else "chiudi") if (az == "app_chiudi") == bool(self.gioco) else None
         elif az == "gioco" and self.gioco:
             w = [x for x in self.finestre.elenco if x["classe"] == f"steam_app_{self.gioco['id']}" or x["titolo"].strip() == self.gioco["nome"]
                  or funzioni.discende(x["pid"], self.gioco["pid"])]
@@ -828,6 +857,10 @@ class Deck(Casa):
         return r or [("DN", "Discord non è collegato.")]
 
     def finestra_app(self, id_):
+        if WIN:
+            if id_ != "gta" or not self.gta:
+                raise ValueError(id_)
+            return self.gta.righe(f"app:{id_}", lambda op, *d: self.offri("gta", op, *d), self.macchina)
         a = next((x for x in self.app_def if x["id"] == id_), None)
         if not a:
             raise ValueError(id_)
@@ -897,6 +930,8 @@ class Deck(Casa):
             return self.voce.comando(*d)
         if cosa == "pc":
             return self.pc_azione(*d)
+        if cosa == "gta" and self.gta:
+            return self.gta.agisci(*d)
         if cosa == "finestra":
             app, wid, gesto = d
             self.scelta[app] = wid
@@ -950,7 +985,7 @@ class Deck(Casa):
                  ia_conf=int(bool(self.c["hub"].get("impronta"))),
                  pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
                  uscita=attiva, arte=self.art["arte"], sfondo=sf, vetro=vetro, sfondo_fisso=(self.fisso or {}).get("sfondo", ""),
-                 vetro_fisso=(self.fisso or {}).get("vetro", ""), casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), pausa_s=self.c.get("pausa_s", 600), airplay_s=self.c.get("airplay_s", 900), vetro_modo=self.c.get("vetro_modo", "ovunque"), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{accento:06x}")
+                 vetro_fisso=(self.fisso or {}).get("vetro", ""), casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), pausa_s=self.c.get("pausa_s", 600), airplay_s=self.c.get("airplay_s", 900), vetro_modo=self.c.get("vetro_modo", "ovunque"), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO or WIN), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{accento:06x}")
         v = self.voce.stato
         v_righe = []
         if v["canale"]:
@@ -1037,7 +1072,7 @@ class Deck(Casa):
             except IndexError:
                 return
         f = self.c.get("fuso", "")
-        if re.fullmatch(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+)*", f) and Path("/usr/share/zoneinfo", f).exists() and os.environ.get("TZ") != f:
+        if re.fullmatch(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+)*", f) and Path("/usr/share/zoneinfo", f).exists() and os.environ.get("TZ") != f and hasattr(time, "tzset"):
             os.environ["TZ"] = f
             time.tzset()
 
@@ -1131,6 +1166,8 @@ class Deck(Casa):
 
     def indirizzi_propri(self):
         """Dove un box raggiunge il pannello di questo deckd: gli IPv4 di casa (no cavo, Tailscale, Docker)."""
+        if WIN:
+            return win.indirizzi(self.c.get("porta_box", PORTA))
         rc, out = esegui(["ip", "-4", "-o", "addr", "show", "scope", "global"])
         tailscale, porta = ipaddress.ip_network("100.64.0.0/10"), self.c.get("porta_box", PORTA)
         r = []
@@ -1426,12 +1463,14 @@ class Deck(Casa):
 
     async def avvia(self):
         comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60)]
+        if WIN:
+            self.volume_win.leggi()
         if not SCHERMO:   # niente desktop: il pannello si', con cio' che arriva dall'hub; solo da rete, con la sfida
             porta = self.c.get("porta_box", PORTA)
             srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
             await asyncio.gather(*comuni, srv.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
-                                 self.ciclo(self.media, 2))
+                                 self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3)] if WIN else []))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)

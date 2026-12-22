@@ -13,3 +13,4 @@ config.json
 /cattura/zkde.[ch]
 /cattura/casa-pip
 /cattura/finto.[ch]
+.venv-win/
