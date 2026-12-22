@@ -174,6 +174,7 @@ int main(int argc, char **argv)
 		for (int p = 0; p < 2; p++) { ui_mostra_pagina(p); ui_aggiorna(&S); sotto = getenv("SOTTO"); snprintf(nome, sizeof nome, "%sx-pip%d", pre, p); salva(nome); sotto = NULL; }
 		ui_video_solo(1); sotto = getenv("SOTTO"); snprintf(nome, sizeof nome, "%sx-pip-solo", pre); salva(nome); sotto = NULL; ui_video_solo(0);
 		S.pip[0] = 0; }
+	if (S.n_lettori > 1) { ui_mostra_pagina(0); ui_aggiorna(&S); ui_prova_lettori(1); avanza(300); snprintf(nome, sizeof nome, "%sx-lettori", pre); salva(nome); ui_prova_lettori(0); avanza(300); }
 	/* il PC si spegne: modalità ridotta */
 	S.collegato = 0;
 	ui_aggiorna(&S);

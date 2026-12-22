@@ -151,6 +151,51 @@ static void apri_uscite(lv_event_t *e)
 	premibili(modale);
 }
 
+/* ---- quale lettore: toccando la sorgente, se ne suonano piu' d'uno (anche AirPlay sugli altri computer) */
+static void su_lettore(lv_event_t *e)
+{
+	int i = (int)(intptr_t)lv_event_get_user_data(e);
+	if (i < 0 || i >= S.n_lettori) return;
+	deck_comando("lettore", S.lettori[i].k, "1");
+	for (int k = 0; k < S.n_lettori; k++) S.lettori[k].scelto = (k == i);
+	chiudi_modale(NULL);
+}
+
+static void apri_lettori(lv_event_t *e)
+{
+	(void)e;
+	if (S.n_lettori < 2) return;
+	lv_obj_t *c = apri_modale("Cosa sta suonando", NULL, 560);
+	lv_obj_t *l = base(c);
+	lv_obj_set_size(l, 504, S.n_lettori > 5 ? 5 * 76 : S.n_lettori * 76);
+	lv_obj_set_flex_flow(l, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(l, 8, 0);
+	scorrevole(l);
+	for (int i = 0; i < S.n_lettori; i++) {
+		lettore_t *x = &S.lettori[i];
+		lv_obj_t *r = base(l);
+		lv_obj_set_size(r, 504, 68);
+		lv_obj_set_style_radius(r, 16, 0);
+		if (x->scelto) lv_obj_add_style(r, &st_acc_tinta, 0);
+		else { lv_obj_set_style_bg_color(r, C(0xFFFFFF), 0); lv_obj_set_style_bg_opa(r, 14, 0); }
+		lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_event_cb(r, su_lettore, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+		int ap = !strncmp(x->nome, "AirPlay", 7);
+		lv_obj_t *ic = etichetta(r, &i_28, x->scelto ? acc : C_TXT2, ap ? ICO_AIRPLAY : x->suona ? ICO_MUSIC_NOTE : ICO_PAUSE);
+		lv_obj_align(ic, LV_ALIGN_LEFT_MID, 16, 0);
+		lv_obj_t *n = riga1(r, &f_s20, C_TXT, 420);
+		lv_label_set_text(n, x->titolo[0] ? x->titolo : x->nome);
+		lv_obj_align(n, LV_ALIGN_TOP_LEFT, 62, 10);
+		n = riga1(r, &f_r14, C_TXT2, 420);
+		if (x->artista[0]) testo_fmt(n, x->suona ? "%s · %s" : "%s · %s · in pausa", x->nome, x->artista);
+		else testo_fmt(n, x->suona ? "%s" : "%s · in pausa", x->nome);
+		lv_obj_align(n, LV_ALIGN_TOP_LEFT, 62, 38);
+	}
+	premibili(modale);
+}
+
+void ui_prova_lettori(int apri) { if (apri) apri_lettori(NULL); else chiudi_modale(NULL); }
+
 /* ---- disegno: spettro e avanzamento, tutto in un oggetto che non tocca il layout */
 #define LINEA 6
 static void disegna_vis(lv_event_t *e)
@@ -346,6 +391,9 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	int largo_su = completo ? (stretto ? 430 : 540) : (stretto ? 330 : 440);   /* in Audio ci sono anche - e + */
 	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, LV_MIN(320, w - largo_su - 16));   /* sulla riga del volume */
 	lv_obj_set_pos(E->fonte, MARGINE, 34);
+	lv_obj_add_flag(E->fonte, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_set_ext_click_area(E->fonte, 14);
+	lv_obj_add_event_cb(E->fonte, apri_lettori, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *su = base(E->pan);
 	lv_obj_set_size(su, largo_su, 56);
 	lv_obj_align(su, LV_ALIGN_TOP_LEFT, destra - largo_su, 16);
@@ -526,6 +574,8 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 	mostra(E->uscita, S.n_uscite > 0);
 	if (c_e || g) {
 		if (g) testo_fmt(E->fonte, S.gioco_amici[0] ? "In gioco · anche %s" : "In gioco%s", S.gioco_amici);
+		else if (S.n_lettori > 1 && S.uscita[0]) testo_fmt(E->fonte, "%s · %s · %d lettori", S.player, S.uscita, S.n_lettori);
+		else if (S.n_lettori > 1) testo_fmt(E->fonte, "%s · %d lettori", S.player, S.n_lettori);
 		else testo_fmt(E->fonte, S.uscita[0] ? "%s · %s" : "%s", S.player, S.uscita);
 		const char *tt = g ? S.gioco : S.titolo[0] ? S.titolo : S.uscita;
 		if (strcmp(lv_label_get_text(E->tit), tt)) {

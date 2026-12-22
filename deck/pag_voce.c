@@ -22,12 +22,12 @@ static void durata_voce(void)
 	else testo_fmt(vo_durata, "%ld:%02ld", s / 60, s % 60);
 }
 
-static void bottone_voce(lv_obj_t *p, int x, const char *ico, uint32_t col, int opa, const char *cosa)
+static void bottone_voce(lv_obj_t *p, int x, int bw, int bh, const char *ico, uint32_t col, int opa, const char *cosa)
 {
 	lv_obj_t *b = base(p);
-	lv_obj_set_size(b, 90, 54);
+	lv_obj_set_size(b, bw, bh);
 	lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, 0);
-	lv_obj_set_style_radius(b, 27, 0);
+	lv_obj_set_style_radius(b, bh / 2, 0);
 	lv_obj_set_style_bg_color(b, C(col), 0);
 	lv_obj_set_style_bg_opa(b, opa, 0);
 	lv_obj_center(etichetta(b, &i_28, opa == LV_OPA_COVER ? 0xFFFFFF : col, ico));
@@ -45,38 +45,58 @@ static void riempi_voce(void)
 	vo_box = scheda(casa_p, w, h);
 	vetro(vo_box, 0);
 	lv_obj_set_pos(vo_box, x, y);
-	lv_obj_t *l = riga1(vo_box, &f_s20, C_TXT, 300);
+	/* misure dal riquadro: in riga e' largo, in griglia 2x2 stretto, in 2x3 anche basso */
+	int iw = w - 42, ih = h - 42;                   /* dentro al bordo e ai 20 di margine */
+	int bh = ih < 150 ? 46 : 54, gap = 10;
+	int bw = LV_MIN(90, (iw - 3 * gap) / 4);
+	int alto = 54, spazio = ih - bh - alto - 8;     /* tra intestazione e pulsanti */
+	int av = LV_MIN(64, spazio);                    /* gli avatar si stringono; sotto i 32 restano solo i nomi */
+	lv_obj_t *l = riga1(vo_box, &f_s20, C_TXT, iw - 70);
 	lv_label_set_text(l, S.voce_canale);
 	if (S.voce_luogo[0]) {
-		l = riga1(vo_box, &f_r14, C_TXT2, 300);
+		l = riga1(vo_box, &f_r14, C_TXT2, iw - 70);
 		lv_label_set_text(l, S.voce_luogo);
 		lv_obj_set_pos(l, 0, 26);
 	}
 	vo_durata = etichetta(vo_box, &f_s16, C_OK, "");
 	lv_obj_align(vo_durata, LV_ALIGN_TOP_RIGHT, 0, 4);
-	int n = S.n_pers > 6 ? 5 : S.n_pers;
+	int passo = av + 6, entrano = av >= 32 ? LV_MAX(1, (iw - 40) / passo) : 0;
+	int n = S.n_pers > entrano ? LV_MAX(0, entrano - 1) : S.n_pers;
+	if (!entrano && S.n_pers) {    /* niente spazio per le facce: chi c'e', per nome */
+		char nomi[160] = "";
+		for (int i = 0; i < S.n_pers; i++)
+			snprintf(nomi + strlen(nomi), sizeof nomi - strlen(nomi), "%s%s", i ? ", " : "", S.pers[i].nome);
+		l = riga1(vo_box, &f_r14, C_TXT2, iw);
+		lv_label_set_text(l, nomi);
+		lv_obj_set_pos(l, 0, alto - 4);
+	}
 	for (int i = 0; i < n; i++) {
 		persona_t *p = &S.pers[i];
 		lv_obj_t *a = base(vo_box);
-		lv_obj_set_size(a, 64, 64);
-		lv_obj_set_pos(a, i * 66, 54);
-		lv_obj_set_style_radius(a, 32, 0);
+		lv_obj_set_size(a, av, av);
+		lv_obj_set_pos(a, i * passo, alto + (spazio - av) / 2);
+		lv_obj_set_style_radius(a, av / 2, 0);
 		lv_obj_set_style_bg_color(a, C(0x3A4966), 0);
 		lv_obj_set_style_bg_opa(a, LV_OPA_COVER, 0);
 		const lv_image_dsc_t *d = deck_immagine(p->logo);
-		if (d) { lv_obj_t *im = lv_image_create(a); lv_image_set_src(im, d); }
+		if (d) {
+			lv_obj_t *im = lv_image_create(a);
+			lv_image_set_src(im, d);
+			lv_image_set_scale(im, 256 * av / 64);          /* le facce arrivano a 64 */
+			lv_obj_center(im);
+		}
 		else {
 			char iniz[8] = "";
 			int k = 1;
 			while (k < 4 && (p->nome[k] & 0xC0) == 0x80) k++;    /* un carattere UTF-8 intero */
 			memcpy(iniz, p->nome, p->nome[0] ? k : 0);
-			lv_obj_center(etichetta(a, &f_s26, C_TXT, iniz));
+			lv_obj_center(etichetta(a, av >= 56 ? &f_s26 : &f_s16, C_TXT, iniz));
 		}
 		if (p->parla) {    /* chi parla: anello verde, disegnato sopra all'avatar */
 			lv_obj_t *r = base(a);
-			lv_obj_set_size(r, 64, 64);
-			lv_obj_set_style_radius(r, 32, 0);
-			lv_obj_set_style_border_width(r, 5, 0);
+			lv_obj_set_size(r, av, av);
+			lv_obj_set_style_radius(r, av / 2, 0);
+			lv_obj_set_style_border_width(r, av >= 56 ? 5 : 3, 0);
 			lv_obj_set_style_border_color(r, C(0x23A55A), 0);
 			lv_obj_set_style_border_opa(r, LV_OPA_COVER, 0);
 		}
@@ -90,15 +110,17 @@ static void riempi_voce(void)
 			lv_obj_center(etichetta(m, &i_22, C_KO, ICO_MIC_OFF));
 		}
 	}
-	if (S.n_pers > n) {
+	if (entrano && S.n_pers > n) {
 		l = etichetta(vo_box, &f_s20, C_TXT2, "");
 		lv_label_set_text_fmt(l, "+%d", S.n_pers - n);
-		lv_obj_set_pos(l, n * 66 + 8, 74);
+		lv_obj_set_pos(l, n * passo + 8, alto + (spazio - lv_font_get_line_height(&f_s20)) / 2);
 	}
-	bottone_voce(vo_box, 0, S.voce_muto ? ICO_MIC_OFF : ICO_MIC, S.voce_muto ? C_KO : 0xFFFFFF, 36, "muto");
-	bottone_voce(vo_box, 102, S.voce_sordo ? ICO_HEADSET_OFF : ICO_HEADPHONES, S.voce_sordo ? C_KO : 0xFFFFFF, 36, "sordo");
-	bottone_voce(vo_box, 204, ICO_SPEAKER, 0xFFFFFF, 36, "audio");
-	bottone_voce(vo_box, 306, ICO_CALL_END, 0xDA373C, LV_OPA_COVER, "esci");
+	/* quattro pulsanti sull'intera larghezza, l'ultimo (riaggancia) sul bordo destro */
+	int px = (iw - 4 * bw) / 3 + bw;
+	bottone_voce(vo_box, 0, bw, bh, S.voce_muto ? ICO_MIC_OFF : ICO_MIC, S.voce_muto ? C_KO : 0xFFFFFF, 36, "muto");
+	bottone_voce(vo_box, px, bw, bh, S.voce_sordo ? ICO_HEADSET_OFF : ICO_HEADPHONES, S.voce_sordo ? C_KO : 0xFFFFFF, 36, "sordo");
+	bottone_voce(vo_box, 2 * px, bw, bh, ICO_SPEAKER, 0xFFFFFF, 36, "audio");
+	bottone_voce(vo_box, iw - bw, bw, bh, ICO_CALL_END, 0xDA373C, LV_OPA_COVER, "esci");
 	premibili(vo_box);
 	durata_voce();
 }

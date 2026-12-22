@@ -12,6 +12,8 @@
 #define MAX_PERS 12
 
 typedef struct { char id[96]; char nome[48]; char tipo[16]; int attiva; } uscita_t;
+typedef struct { char k[80]; char nome[64]; char titolo[96]; char artista[64]; int suona, scelto; } lettore_t;   /* lista della sorgente */
+#define MAX_LETTORI 8
 typedef struct { char id[64]; char nome[48]; char stanza[32]; int acceso; int lum; int dimmer; } luce_t;
 typedef struct { char nome[32]; char logo[24]; int agg; } gapp_t;
 typedef struct {
@@ -53,6 +55,7 @@ typedef struct {
 	char arte[24], sfondo[24];  /* chiavi delle immagini mandate da deckd, vuote senza copertina */
 	uint32_t accento;           /* colore preso dalla copertina, 0 = nessuno */
 	uscita_t uscite[MAX_USCITE]; int n_uscite;
+	lettore_t lettori[MAX_LETTORI]; int n_lettori;
 
 	int luci_conf, srv_conf, ia_conf;   /* configurati: gli altri non compaiono nella dock */
 	luce_t luci[MAX_LUCI]; int n_luci; int luci_ok; char luci_msg[128];
@@ -119,6 +122,7 @@ void ui_video_chiudi(void);
 void ui_video_solo(int si);                   /* PiP senza comandi: restano il video e la dock */
 int ui_video_dissolvi(void);                 /* i comandi stanno comparendo (1) o sparendo (-1) al prossimo disegno; poi torna 0 */
 void ui_video_prova_solo(void);              /* come un tocco sul video */
+void ui_prova_lettori(int apri);             /* come un tocco sulla sorgente; 0 la richiude */
 int ui_video_veglia(void);                   /* si sta guardando: lo schermo non si spegne */
 const char *ui_video_chi(int *pieno);        /* la finestra da mostrare adesso, "" se nessuna; pieno = 0: sotto al player */
 void ui_video_posto(int *xywh);

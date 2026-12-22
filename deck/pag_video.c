@@ -1,6 +1,7 @@
 /* Una finestra del PC: a tutto schermo, o sotto al player in Casa e Audio se e' un PiP. Qui c'e' solo l'interfaccia:
  * i fotogrammi vanno su uno strato del display SOTTO di lei (main_box.c, strato_video.h).
- * Il PiP parte accanto alla dock, che resta sempre visibile: un tocco fuori dai comandi toglie tutto il resto, un altro lo riporta.
+ * Il PiP parte accanto alla dock: un tocco fuori dai comandi toglie tutto, dock compresa, e il video va da bordo a bordo;
+ * un altro tocco riporta tutto.
  * Le altre finestre ("Guarda sul deck") vanno a tutto schermo, e un tocco torna al deck. */
 static lv_obj_t *vid_scr, *vid_prima, *vid_solo;
 static char vid_chi[48];
@@ -17,15 +18,15 @@ int ui_video_dissolvi(void) { int v = vid_dissolvi; vid_dissolvi = 0; return v; 
 
 void ui_video_solo(int si)
 {
-	if (vid_solo && !si) { lv_obj_delete(vid_solo); vid_solo = NULL; }
+	if (vid_solo && !si) { lv_obj_delete(vid_solo); vid_solo = NULL; lv_obj_remove_flag(dock_box, LV_OBJ_FLAG_HIDDEN); }
 	if (!si || vid_solo || !vid_sotto()) return;
-	vid_solo = base(lv_screen_active());          /* un nero sopra alla pagina e sotto alla dock: dove e' nero si vede il video */
+	vid_solo = base(lv_screen_active());          /* un nero sopra alla pagina: dove e' nero si vede il video */
 	lv_obj_set_size(vid_solo, 1024, 600);
 	lv_obj_set_style_bg_color(vid_solo, C(0), 0);
 	lv_obj_set_style_bg_opa(vid_solo, LV_OPA_COVER, 0);
 	lv_obj_add_flag(vid_solo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);
 	lv_obj_add_event_cb(vid_solo, vid_fuori_solo, LV_EVENT_CLICKED, NULL);
-	lv_obj_move_foreground(dock_box);
+	lv_obj_add_flag(dock_box, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_video_prova_solo(void) { if (vid_solo) vid_fuori_solo(NULL); else su_pip(NULL); }
@@ -45,7 +46,7 @@ void ui_video_posto(int *r)
 		lv_obj_t *o = lv_obj_get_child(lv_layer_top(), i);
 		if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_height(o) > 120) { memset(r, 0, 4 * sizeof *r); return; }
 	}
-	if (vid_scr) { r[0] = 0; r[1] = 12; r[2] = 1024; r[3] = 576; }
+	if (vid_scr || vid_solo) { r[0] = 0; r[1] = 12; r[2] = 1024; r[3] = 576; }
 	else { r[0] = PIP_X; r[1] = pagina == P_CASA ? 0 : PIP_Y; r[2] = PIP_W; r[3] = pagina == P_CASA ? 600 : PIP_H; }      /* uguale con e senza comandi: non si deve spostare */
 }
 
@@ -91,7 +92,7 @@ void ui_video_velo(uint32_t *schermo, const lv_area_t *a)
 		for (int x = a->x1; x <= a->x2; x++) {
 			uint32_t c = p[x] & 0xffffff, R = c >> 16, G = c >> 8 & 255, B = c & 255;
 			uint32_t m = R > G ? R : G, o = vid_scr ? 0 : 255 - (vx[x] * k >> 8);
-			if (vid_solo) o = x < PIP_X ? 255 : 0;
+			if (vid_solo) o = 0;
 			if (B > m) m = B;
 			p[x] = c | (m > o ? m : o) << 24;
 		}

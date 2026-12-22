@@ -24,12 +24,18 @@ class Lettori:
         self.tieni = tieni
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM if sistema else Gio.BusType.SESSION, None)
         self.scelto = None
+        self.forza = None        # il lettore scelto a mano sul box, finche' c'e'
         self.orologio = {}       # posizione stimata per i lettori che la lasciano a zero
         self.senza = set()       # (lettore, funzione) che il lettore accetta ma non esegue
         self.suonava = {}        # lettore -> quando l'abbiamo visto suonare l'ultima volta
 
     def chiama(self, dest, ogg, iface, metodo, arg=None, tipo=None, ms=800):
         return self.bus.call_sync(dest, ogg, iface, metodo, arg, tipo, Gio.DBusCallFlags.NONE, ms, None)
+
+    def ha_shairport(self):
+        nomi = self.chiama("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames",
+                           None, GLib.VariantType("(as)")).unpack()[0]
+        return any(n.startswith(PREF + "ShairportSync") for n in nomi)
 
     def tutte(self, dest, iface):
         return self.chiama(dest, OGG, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (iface,)),
@@ -77,7 +83,7 @@ class Lettori:
         if not t:
             self.scelto = None
             return None
-        a = t[0]
+        a = next((x for x in t if x["bus"] == self.forza), t[0])
         self.scelto = a["bus"]
         a["pos"] = self.posizione(a, time.monotonic())
         return a

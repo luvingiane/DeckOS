@@ -10077,6 +10077,9 @@ S	sfondo	scddb14b35b54
 S	vetro	cddb14b35b54
 S	casa	luci|server|ia|schermi|pc|audio
 S	accento	5e4cf2
+A	loc:shairport	AirPlay	Northern Lights	The Demo Band	1	1
+A	pc:kitchen-pi	AirPlay · Kitchen Pi	Morning Radio	Station One	1	0
+A	loc:browser	Browser	How solder works	Some Channel	0	0
 U	sink.living	Living room	casse	1
 U	sink.phones	Headphones	casse	0
 U	airplay.kitchen	Kitchen	airplay	0

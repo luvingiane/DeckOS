@@ -25,12 +25,14 @@ pixel del box.
 | **Casa** | Il player con quattro riquadri in riga sotto, oppure con quattro o sei riquadri in griglia accanto alla copertina. Ogni riquadro mostra una pagina, un'app, una luce o una VM. |
 | **Opzioni** | Disposizione e contenuto dei riquadri, dopo quanto una pausa riporta Casa all'orologio, quali pagine restano nella dock, Wi-Fi, collegamento, nomi delle uscite audio, spegnimento dello schermo, sfondo, lingua. |
 | **Sfondo** | Si carica dalla pagina di casa-hub (scheda Box), ridotto nel browser; ogni `deckd` lo prepara per il box e compare quando non suona niente. |
-| **AirPlay in casa** | Un `deckd` su un Raspberry o un server legge il suo shairport-sync dal D-Bus di sistema (compilato con `--with-dbus-interface --with-mpris-interface`). Se sul computer che serve il pannello non suona niente, il box mostra la sessione che suona altrove e le manda play/pausa/salto tramite l'hub. Per queste niente copertina, per ora. |
+| **AirPlay in casa** | Un `deckd` su un Raspberry o un server legge il suo shairport-sync dal D-Bus di sistema (compilato con `--with-dbus-interface --with-mpris-interface`). Se sul computer che serve il pannello non suona niente, il box mostra la sessione che suona altrove e le manda play/pausa/salto tramite l'hub. Per queste niente copertina, per ora. Toccando la riga della sorgente (mostra "· 3 lettori") si apre la lista di tutto ciò che suona e si sceglie. |
+| **Testi** | Latino, greco, cirillico e giapponese (kana e i circa 3000 kanji comuni, da Noto Sans CJK); le lettere Unicode "decorative" come 𝓣𝓱𝓮 o 𝐁𝐨𝐥𝐝 le riporta a lettere normali `deckd`. Cinese e coreano restano a quadratini. |
 | **Lingua** | Italiano o inglese, in Opzioni. |
 
 <p>
 <img src="docs/screenshots/it/server.png" width="49%"> <img src="docs/screenshots/it/ai.png" width="49%">
 <img src="docs/screenshots/it/home-grid.png" width="49%"> <img src="docs/screenshots/it/settings.png" width="49%">
+<img src="docs/screenshots/it/players.png" width="49%"> <img src="docs/screenshots/it/discord-call.png" width="49%">
 <img src="docs/screenshots/it/lights.png" width="49%"> <img src="docs/screenshots/it/wifi.png" width="49%">
 </p>
 

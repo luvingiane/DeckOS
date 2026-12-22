@@ -15,6 +15,7 @@ Files in this repository that come from, or modify, other projects. Everything n
 | `box/wifi/wpa_supplicant.config` | Build configuration for [wpa_supplicant](https://w1.fi/wpa_supplicant/) 2.11 | BSD-3-Clause |
 | `discord/casaDeck.discordDesktop/` | Plugin for [Vencord](https://github.com/Vendicated/Vencord) | GPL-3.0-or-later |
 | `deck/fonts/Inter-*.ttf`, Inter glyphs in `deck/gen/` | [Inter](https://github.com/rsms/inter) by Rasmus Andersson | SIL Open Font License 1.1 |
+| `deck/fonts/NotoSansJP-sub.ttf` (subset: kana and JIS level 1 kanji), `deck/gen/f_jp*.c` | [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk) by Google and Adobe | SIL Open Font License 1.1 |
 | `deck/fonts/Symbols-Fill.ttf`, icon glyphs in `deck/gen/` | [Material Symbols](https://github.com/google/material-design-icons) by Google | Apache-2.0 |
 | `deck/demo.bin` | Demo data: an abstract cover drawn for this repo, app icons from the desktop icon theme, distribution logos from [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) | Logos and app icons are trademarks of their owners and are used only to illustrate the interface |
 

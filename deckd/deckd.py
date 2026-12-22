@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -135,7 +136,11 @@ def nome_sistema(d):
 
 
 def pulisci(v):
-    return str(v).replace("\t", " ").replace("\n", " ").replace("\r", " ")
+    # NFKC: le lettere "decorative" (𝓣𝓱𝓮, 𝐁𝐨𝐥𝐝, ｆｕｌｌ) tornano lettere normali, che i font del box hanno
+    return unicodedata.normalize("NFKC", str(v)).translate(VIRGOLETTE).replace("\t", " ").replace("\n", " ").replace("\r", " ")
+
+
+VIRGOLETTE = str.maketrans("❛❜❝❞❮❯", "‘’“”‹›")   # virgolette ornamentali: quelle normali i font le hanno
 
 
 def id_unita(u):
@@ -172,11 +177,18 @@ class Deck(Casa):
         else:
             self.lettori = self.spettro = self.finestre = self.voce = SenzaDesktop()
             if "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
-                try:
-                    self.lettori = media.Lettori(lambda: self.c.get("pausa_s", 600), sistema=True)
-                except Exception as e:
-                    log("AirPlay di sistema non leggibile:", repr(e))
+                # di solito sul bus di sistema; se shairport gira come servizio dell'utente, su quello di sessione
+                for sistema in (True, False):
+                    try:
+                        l = media.Lettori(lambda: self.c.get("pausa_s", 600), sistema=sistema)
+                        if sistema or l.ha_shairport():
+                            self.lettori = l
+                        if l.ha_shairport():
+                            break
+                    except Exception as e:
+                        log("AirPlay non leggibile sul bus", "di sistema" if sistema else "di sessione", repr(e))
         self.remoto = None         # id del computer la cui sessione AirPlay e' nel pannello, se in locale tace
+        self.lettore_scelto = ""   # scelto a mano dalla lista del box: "loc:<bus>" o "pc:<id>"
         self.macchina, self.registri, self.ia_mandata = pc.Macchina(), ia.Registri(), 0
         v = Path(__file__).with_name("VERSIONE")
         self.hub = collegamento.Collegamento(
@@ -323,22 +335,58 @@ class Deck(Casa):
             uscite.sort(key=lambda u: (-u["attiva"], ordine[u["tipo"]], u["nome"]))
             self.uscite = uscite[:16]
 
-    def airplay_altrove(self):
-        """Se qui non suona niente: la sessione AirPlay che suona su un altro computer di casa (Raspberry, server)."""
+    def airplay_altrove(self, solo=None):
+        """Se qui non suona niente: la sessione AirPlay che suona su un altro computer di casa (Raspberry, server).
+        solo: quel computer, scelto a mano sul box; allora va bene anche in pausa (per poterla riprendere)."""
         mio = self.hub.io["id"] if self.hub.stato == "collegato" else None
         for d in (self.casa_hub() or {}).get("dispositivi", []):
             au = (d.get("stato") or {}).get("audio") or {}
-            if d["id"] != mio and d.get("vivo") and d.get("comandabile") and au.get("play") and au.get("player") == "AirPlay":
-                return d["id"], {"bus": "", "nome": f"AirPlay · {d['nome']}", "suona": 1, "titolo": au.get("titolo", ""),
+            if solo and d["id"] != solo:
+                continue
+            if d["id"] != mio and d.get("vivo") and d.get("comandabile") and (au.get("play") or solo) \
+                    and au.get("player") == "AirPlay" and au.get("titolo"):
+                return d["id"], {"bus": "", "nome": f"AirPlay · {d['nome']}", "suona": int(bool(au.get("play"))), "titolo": au.get("titolo", ""),
                                  "artista": au.get("artista", ""), "album": "", "art": "", "url": "", "durata": 0, "pos": -1,
                                  "misto": -1, "ripeti": -1, "avanti": 1, "indietro": 1}
         return None, None
 
+    def lettori_casa(self):
+        """Per la lista del box: i lettori di qui e le sessioni AirPlay che suonano sugli altri computer."""
+        att = f"pc:{self.remoto}" if self.remoto else f"loc:{self.lettori.scelto}" if not isinstance(self.lettori, SenzaDesktop) else ""
+        t = [] if isinstance(self.lettori, SenzaDesktop) else \
+            [{"k": f"loc:{x['bus']}", "nome": x["nome"], "titolo": x["titolo"], "artista": x["artista"], "suona": x["suona"]}
+             for x in self.lettori.elenco()]
+        mio = self.hub.io["id"] if self.hub.stato == "collegato" else None
+        for d in (self.casa_hub() or {}).get("dispositivi", []):
+            au = (d.get("stato") or {}).get("audio") or {}
+            if d["id"] != mio and d.get("vivo") and d.get("comandabile") and au.get("player") == "AirPlay" and au.get("titolo") \
+                    and (au.get("play") or f"pc:{d['id']}" == att):
+                t.append({"k": f"pc:{d['id']}", "nome": f"AirPlay · {d['nome']}", "titolo": au.get("titolo", ""),
+                          "artista": au.get("artista", ""), "suona": int(bool(au.get("play")))})
+        for x in t:
+            x["scelto"] = int(x["k"] == att)
+        return t[:8]
+
     def media(self):
-        a = self.lettori.attuale() if not isinstance(self.lettori, SenzaDesktop) else None
+        locale = not isinstance(self.lettori, SenzaDesktop)
+        sc = self.lettore_scelto
+        if locale:
+            self.lettori.forza = sc[4:] if sc.startswith("loc:") else None
+        a = self.lettori.attuale() if locale else None
         self.remoto = None
-        if not a:
-            self.remoto, a = self.airplay_altrove()
+        if sc.startswith("pc:"):   # scelto a mano sul box: quello, finche' c'e'
+            altro, r = self.airplay_altrove(sc[3:])
+            if r:
+                self.remoto, a = altro, r
+            else:
+                self.lettore_scelto = ""
+        elif sc.startswith("loc:") and not (a and a["bus"] == sc[4:]):
+            self.lettore_scelto = ""
+        # senza una scelta a mano: se qui tace o e' in pausa, vince una sessione AirPlay che suona altrove
+        if not self.remoto and not self.lettore_scelto and not (a and a["suona"]):
+            altro, r = self.airplay_altrove()
+            if r:
+                self.remoto, a = altro, r
         if a:
             self.s.update(play=a["suona"], titolo=a["titolo"], artista=a["artista"], album=a["album"], player=a["nome"],
                           pos=a["pos"], durata=a["durata"], misto=a["misto"], ripeti=a["ripeti"],
@@ -492,6 +540,8 @@ class Deck(Casa):
             if self.remoto:   # la sessione e' su un altro computer: ci pensa lui, tramite l'hub
                 return self.hub.chiedi(t="cmd", a=self.remoto, az="media", id=id_, val="").get("e")
             return self.lettori.comando(id_)
+        elif az == "lettore" and any(x["k"] == id_ for x in self.lettori_casa()):
+            self.lettore_scelto = id_
         elif az == "uscita" and any(u["id"] == id_ for u in self.uscite):
             esegui(["pactl", "set-default-sink", id_])
             _, out = esegui(["pactl", "list", "short", "sink-inputs"])
@@ -845,6 +895,8 @@ class Deck(Casa):
                 inviate.add(k)
         righe = ["BEGIN"]
         righe += [f"S\t{k}\t{pulisci(v)}" for k, v in s.items()]
+        righe += [f"A\t{pulisci(x['k'])}\t{pulisci(x['nome'])}\t{pulisci(x['titolo'])}\t{pulisci(x['artista'])}\t{x['suona']}\t{x['scelto']}"
+                  for x in self.lettori_casa()]
         righe += [f"U\t{pulisci(u['id'])}\t{pulisci(u['nome'])}\t{u['tipo']}\t{u['attiva']}" for u in self.uscite]
         righe += [f"L\t{pulisci(l['id'])}\t{pulisci(l['nome'])}\t{pulisci(l['stanza'])}\t{l['acceso']}\t{l['lum']}\t{l['dimmer']}"
                   for l in self.luci]

@@ -66,6 +66,9 @@ def main(registrata, loghi, uscita):
              ia_conf=1, pip_si=0, desktop=1, uscita="Living room", arte=s.get("arte", ""), sfondo=s.get("sfondo", ""), vetro=s.get("vetro", ""),
              casa="luci|server|ia|schermi|pc|audio", accento=s.get("accento", "7c8cf2"))
     righe = ["BEGIN"] + [f"S\t{k}\t{v}" for k, v in S.items()]
+    righe += ["A\tloc:shairport\tAirPlay\tNorthern Lights\tThe Demo Band\t1\t1",
+              "A\tpc:kitchen-pi\tAirPlay · Kitchen Pi\tMorning Radio\tStation One\t1\t0",
+              "A\tloc:browser\tBrowser\tHow solder works\tSome Channel\t0\t0"]
     righe += ["U\tsink.living\tLiving room\tcasse\t1", "U\tsink.phones\tHeadphones\tcasse\t0",
               "U\tairplay.kitchen\tKitchen\tairplay\t0", "U\tsink.tv\tTV (HDMI)\ttv\t0"]
     luci = [("Floor lamp", "Living room", 1, 70, 1), ("Ceiling", "Living room", 0, 100, 1), ("Desk", "Study", 1, 45, 1),
