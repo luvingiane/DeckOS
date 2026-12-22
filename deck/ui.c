@@ -41,9 +41,10 @@ LV_FONT_DECLARE(i_22); LV_FONT_DECLARE(i_28); LV_FONT_DECLARE(i_40); LV_FONT_DEC
 #define DOCK_W 76
 #define PAG_X 104
 /* Casa: riquadri in riga sotto al player (0), o in griglia 2x2 / 2x3 nella meta' destra (2, 3), accanto alla copertina */
-#define G_X 560
+#define G_T 160                 /* larghezza di un riquadro in griglia: due colonne, un terzo dello schermo */
+#define G_W (2 * G_T + 16)
+#define G_X (1000 - G_W)
 #define G_Y 14
-#define G_W 440
 #define G_H 574
 static int casa_g;
 void ui_casa_disposizione(const char *d) { casa_g = d && !strcmp(d, "2x3") ? 3 : d && !strcmp(d, "2x2") ? 2 : 0; }

@@ -36,9 +36,9 @@ static void pos_tile(int i, int *x, int *y, int *w, int *h)
 {
 	if (!casa_g) { *x = PAG_X + i * RIQ_P; *y = 362; *w = RIQ_W; *h = 226; return; }
 	int righe = casa_g == 3 ? 3 : 2;
-	*w = RIQ_W;
+	*w = G_T;
 	*h = (G_H - 16 * (righe - 1)) / righe;
-	*x = G_X + (i % 2) * RIQ_P;
+	*x = G_X + (i % 2) * (G_T + 16);
 	*y = G_Y + (i / 2) * (*h + 16);
 }
 
@@ -298,7 +298,7 @@ static void su_via_pip(lv_event_t *e) { (void)e; deck_comando("pip", "", S.pip[0
 static int vid_dissolvi;
 static void su_pip(lv_event_t *e) { (void)e; ui_video_solo(1); vid_dissolvi = -1; }
 
-static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int destra)
+static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int destra, int completo)
 {
 	int grande = h > 400, w = destra - MARGINE, stretto = w < 600;
 	E->destra = destra;
@@ -377,7 +377,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_set_pos(E->data, MARGINE + 4, grande ? 298 : 198);
 
 	/* in Casa solo play/pausa, accanto al titolo; il resto del pannello porta alla pagina Audio */
-	if (!grande) {
+	if (!completo) {
 		E->comandi = segno(E->pan, 112, 96, &i_66, ICO_PLAY_ARROW, "play_pausa");
 		lv_obj_set_pos(E->comandi, destra - 100, linea - 112);
 		E->play = lv_obj_get_child(E->comandi, 0);
@@ -414,7 +414,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_align(E->ripeti, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
-static void crea_audio(lv_obj_t *p) { crea_eroe(&EA, p, 600, 220, 440, DESTRA); }
+static void crea_audio(lv_obj_t *p) { crea_eroe(&EA, p, 600, 220, 440, DESTRA, 1); }
 
 static lv_obj_t *gioco_box;          /* apri e chiudi il gioco, in Casa */
 
@@ -432,8 +432,8 @@ static void riempi_riquadri(int pc);
 static void crea_casa(lv_obj_t *p)
 {
 	casa_p = p;
-	if (casa_g) crea_eroe(&EC, p, 600, 200, 440, G_X - 16);   /* il player a sinistra, accanto alla griglia */
-	else crea_eroe(&EC, p, 350, 170, 296, DESTRA);
+	if (casa_g) crea_eroe(&EC, p, 600, 200, 470, G_X - 16, 0);   /* il player a sinistra della griglia, solo play/pausa */
+	else crea_eroe(&EC, p, 350, 170, 296, DESTRA, 0);
 	for (int i = 0; i < n_tile(); i++) {        /* il contenuto: pag_riquadri.c */
 		int x, y, w, h;
 		pos_tile(i, &x, &y, &w, &h);

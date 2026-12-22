@@ -20,7 +20,7 @@ SFONDO_W, SFONDO_H = 1024, 600
 ARTE = 600
 GIOCO_W = 1024
 # zone di vetro del deck, uguali in ui.c: dock e fascia dei riquadri di Casa (x, y, larghezza, altezza)
-VETRI = {"v": (4, 4, 76, 592), "t": (104, 362, 896, 226), "q": (560, 14, 440, 574)}   # dock, riquadri in riga, riquadri in griglia
+VETRI = {"v": (4, 4, 76, 592), "t": (104, 362, 896, 226), "q": (664, 14, 336, 574)}   # dock, riquadri in riga, riquadri in griglia
 BASE_SFONDO = (10, 14, 23)
 TINTA_VETRO = (24, 32, 52)
 
