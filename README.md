@@ -25,6 +25,7 @@ pixels the box shows.
 | **Home** | The player with four tiles in a row below it, or with four or six tiles in a grid next to the cover. Each tile shows a page, an app, a light or a VM. |
 | **Settings** | Tile layout and contents, when Home goes back to the clock after a pause, which pages stay in the dock, Wi-Fi, connection, audio output names, screen timeout, wallpaper, language. |
 | **Wallpaper** | Uploaded in the casa-hub page (Box tab), resized in the browser; every `deckd` prepares it for the box, shown when nothing is playing. |
+| **AirPlay around the house** | A `deckd` on a Raspberry Pi or server reads its shairport-sync over the system D-Bus (build it with `--with-dbus-interface --with-mpris-interface`). When nothing plays on the computer serving the panel, the box shows the session playing elsewhere and sends play/pause/skip to it through the hub. No cover art for those yet. |
 | **Language** | Italian or English, in Settings. |
 
 <p>

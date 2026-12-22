@@ -65,7 +65,7 @@ CONF_DIR = Path.home() / ".config" / "carplay-deck"
 CONF = CONF_DIR / "config.json"
 DATI = Path.home() / ".local" / "share" / "carplay-deck"
 PORTA = 8765
-BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si")
+BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio")
 CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio"]   # i riquadri di Casa: quattro, sei in griglia 2x3   # impostazioni del box, non del PC: uguali su ogni deckd
 
 CONFIG_BASE = {
@@ -78,7 +78,8 @@ CONFIG_BASE = {
     "casa_disp": "riga",
     "pausa_s": 600,                  # dopo quanto, in pausa, Casa torna all'orologio (0 = mai)
     "dock_nascoste": [],             # pagine tolte dalla dock da Opzioni (luci, server, ...)
-    "sfondo_si": True,               # lo sfondo scelto nell'hub, quando non suona niente             # Casa: riquadri in "riga" sotto al player, o in griglia "2x2" / "2x3" accanto
+    "sfondo_si": True,               # lo sfondo scelto nell'hub, quando non suona niente
+    "orologio": "centro",            # Casa a griglia, a riposo: ora e data "centro" o "basso"             # Casa: riquadri in "riga" sotto al player, o in griglia "2x2" / "2x3" accanto
     "nome_pc": "",          # vuoto: il nome host del PC
     "server": {"nome": "Server", "lan": "", "tailscale": "",
                "utente": "root", "chiave": "~/.ssh/id_ed25519", "nodo": "pve", "proxmenux_porta": 8008,
@@ -170,6 +171,12 @@ class Deck(Casa):
             self.voce = voce.Discord(self.novita)
         else:
             self.lettori = self.spettro = self.finestre = self.voce = SenzaDesktop()
+            if "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
+                try:
+                    self.lettori = media.Lettori(lambda: self.c.get("pausa_s", 600), sistema=True)
+                except Exception as e:
+                    log("AirPlay di sistema non leggibile:", repr(e))
+        self.remoto = None         # id del computer la cui sessione AirPlay e' nel pannello, se in locale tace
         self.macchina, self.registri, self.ia_mandata = pc.Macchina(), ia.Registri(), 0
         v = Path(__file__).with_name("VERSIONE")
         self.hub = collegamento.Collegamento(
@@ -228,7 +235,9 @@ class Deck(Casa):
         """Comando arrivato da un altro computer tramite l'hub: solo queste azioni."""
         if az == "pc_fn":              # solo cio' che la sua scheda ha appena offerto
             return self.funzione(id_) if self.offerte.get(id_, ("",))[0] == "pc" else "Riapri la finestra e riprova"
-        if az not in ("volume", "muto", "media") or not SCHERMO:
+        if az == "media" and not isinstance(self.lettori, SenzaDesktop):
+            return self.lettori.comando(id_)   # sempre il lettore di qui: mai rimbalzato a un terzo computer
+        if az not in ("volume", "muto") or not SCHERMO:
             return "Azione non permessa da lontano"
         return self.comando(az, id_, val)
 
@@ -314,8 +323,22 @@ class Deck(Casa):
             uscite.sort(key=lambda u: (-u["attiva"], ordine[u["tipo"]], u["nome"]))
             self.uscite = uscite[:16]
 
+    def airplay_altrove(self):
+        """Se qui non suona niente: la sessione AirPlay che suona su un altro computer di casa (Raspberry, server)."""
+        mio = self.hub.io["id"] if self.hub.stato == "collegato" else None
+        for d in (self.casa_hub() or {}).get("dispositivi", []):
+            au = (d.get("stato") or {}).get("audio") or {}
+            if d["id"] != mio and d.get("vivo") and d.get("comandabile") and au.get("play") and au.get("player") == "AirPlay":
+                return d["id"], {"bus": "", "nome": f"AirPlay · {d['nome']}", "suona": 1, "titolo": au.get("titolo", ""),
+                                 "artista": au.get("artista", ""), "album": "", "art": "", "url": "", "durata": 0, "pos": -1,
+                                 "misto": -1, "ripeti": -1, "avanti": 1, "indietro": 1}
+        return None, None
+
     def media(self):
-        a = self.lettori.attuale()
+        a = self.lettori.attuale() if not isinstance(self.lettori, SenzaDesktop) else None
+        self.remoto = None
+        if not a:
+            self.remoto, a = self.airplay_altrove()
         if a:
             self.s.update(play=a["suona"], titolo=a["titolo"], artista=a["artista"], album=a["album"], player=a["nome"],
                           pos=a["pos"], durata=a["durata"], misto=a["misto"], ripeti=a["ripeti"],
@@ -324,7 +347,7 @@ class Deck(Casa):
             self.s.update(play=0, titolo="", artista="", album="", player="", pos=-1, durata=0, misto=-1, ripeti=-1,
                           avanti=0, indietro=0, video=0)
         # se non suona niente ma si gioca, il pannello di Casa e lo sfondo sono del gioco
-        if time.monotonic() - self.gioco_letto > 5:
+        if SCHERMO and time.monotonic() - self.gioco_letto > 5:
             self.gioco, self.gioco_letto = funzioni.gioco_in_corso(), time.monotonic()
         g = self.gioco or {}
         self.s.update(gioco=g.get("nome", ""), gioco_id=g.get("id", ""), gioco_da=g.get("da", 0), gioco_min=g.get("minuti", 0),
@@ -337,7 +360,7 @@ class Deck(Casa):
 
     def copertina(self, url, gioco=False, pagina=""):
         """Prepara arte, sfondo e accento quando cambia l'immagine del brano."""
-        if (url, pagina) == self.art_url:
+        if (url, pagina) == self.art_url or immagini is None:
             return
         self.art_url = (url, pagina)
         self.art = {"arte": "", "sfondo": "", "vetro": "", "accento": 0}
@@ -466,6 +489,8 @@ class Deck(Casa):
         elif az == "muto":
             esegui(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
         elif az == "media" and id_ in ("play_pausa", "precedente", "successivo", "misto", "ripeti"):
+            if self.remoto:   # la sessione e' su un altro computer: ci pensa lui, tramite l'hub
+                return self.hub.chiedi(t="cmd", a=self.remoto, az="media", id=id_, val="").get("e")
             return self.lettori.comando(id_)
         elif az == "uscita" and any(u["id"] == id_ for u in self.uscite):
             esegui(["pactl", "set-default-sink", id_])
@@ -478,8 +503,10 @@ class Deck(Casa):
             if rc:
                 return "Il monitor non risponde"
             self.s["lum_monitor"] = int(val)
-        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua", "casa_disp", "pausa_s", "dock", "sfondo_si"):
-            if az == "sfondo_si" and val in ("0", "1"):
+        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua", "casa_disp", "pausa_s", "dock", "sfondo_si", "orologio"):
+            if az == "orologio" and val in ("centro", "basso"):
+                self.c["orologio"] = val
+            elif az == "sfondo_si" and val in ("0", "1"):
                 self.c["sfondo_si"] = val == "1"
                 self.art_url = None
             elif az == "pausa_s" and val in ("60", "300", "900", "0"):
@@ -795,7 +822,7 @@ class Deck(Casa):
                  pip=next((w["id"] for w in self.finestre.elenco if w["pip"] and not w["ridotta"]), "") if video.cattura_presente() else "",
                  ia_conf=int(bool(self.c["hub"].get("impronta"))),
                  pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
-                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), pausa_s=self.c.get("pausa_s", 600), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{self.art['accento']:06x}")
+                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), pausa_s=self.c.get("pausa_s", 600), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{self.art['accento']:06x}")
         v = self.voce.stato
         v_righe = []
         if v["canale"]:
@@ -1238,7 +1265,7 @@ class Deck(Casa):
             srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
             await asyncio.gather(*comuni, srv.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
-                                 self.ciclo(self.aggiorna_sfondo, 3))
+                                 self.ciclo(self.media, 2))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)

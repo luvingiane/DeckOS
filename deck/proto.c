@@ -222,6 +222,7 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "pausa_s")) N->pausa_s = atoi(v);
 		else if (!strcmp(k, "sfondo_si")) N->sfondo_si = atoi(v);
 		else if (!strcmp(k, "desktop")) N->desktop = atoi(v);
+		else if (!strcmp(k, "orologio")) copia(N->orologio, sizeof N->orologio, v);
 		else if (!strcmp(k, "dock_nascoste")) copia(N->dock_nascoste, sizeof N->dock_nascoste, v);
 		else if (!strcmp(k, "modo_rete")) copia(N->modo_rete, sizeof N->modo_rete, v);
 		else if (!strcmp(k, "spegnimento")) N->spegnimento_s = atoi(v);

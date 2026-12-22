@@ -160,3 +160,5 @@
 { "PC", "PC" },
 { "Sfondo", "Wallpaper" },
 { "Quando non suona niente; l'immagine si sceglie nell'hub, scheda Box", "When nothing is playing; the image is chosen in the hub, Box tab" },
+{ "Orologio a riposo", "Idle clock" }, { "Con i riquadri in griglia, quando non suona niente", "With tiles in a grid, when nothing is playing" },
+{ "Al centro", "Centered" }, { "In basso", "At the bottom" },

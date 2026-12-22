@@ -521,7 +521,10 @@ static lv_obj_t *voce(lv_obj_t *p, int y, int h, const char *ico, const char *ti
 }
 
 /* Opzioni: sezioni una sotto l'altra, la pagina scorre. Ogni cosa che altrove si fa con un gesto qui ha il suo posto. */
-static lv_obj_t *op_pausa[4], *op_pag[N_PAGINE], *op_sfondo[2];
+static lv_obj_t *op_pausa[4], *op_pag[N_PAGINE], *op_sfondo[2], *op_orologio[2];
+static const char *OROLOGIO_ID[2] = { "centro", "basso" };
+static const char *OROLOGIO_TXT[2] = { "Al centro", "In basso" };
+static void su_orologio(lv_event_t *e) { deck_comando("orologio", "", OROLOGIO_ID[(int)(intptr_t)lv_event_get_user_data(e)]); }
 static const char *SFONDO_TXT[2] = { "Acceso", "Spento" };
 static void su_sfondo(lv_event_t *e) { deck_comando("sfondo_si", "", lv_event_get_user_data(e) ? "0" : "1"); }
 static const int PAUSA_S[4] = { 60, 300, 900, 0 };
@@ -621,6 +624,10 @@ static void crea_opzioni(lv_obj_t *p)
 		lv_obj_add_event_cb(b, su_op_riq, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 	}
 
+	c = op_voce(col, 92, ICO_SCHEDULE, "Orologio a riposo", &sub);
+	lv_label_set_text(sub, "Con i riquadri in griglia, quando non suona niente");
+	s = segmenti(c, 2, OROLOGIO_TXT, op_orologio, su_orologio, 280);
+	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 	c = op_voce(col, 92, ICO_SCHEDULE, "Torna all'orologio", &sub);
 	lv_label_set_text(sub, "Quando la musica è in pausa o ferma da");
 	s = segmenti(c, 4, PAUSA_TXT, op_pausa, su_pausa, 420);
@@ -1025,6 +1032,8 @@ void ui_aggiorna(const stato_t *s)
 	if (S.pausa_s > 0 && kp == 3) kp = 2;
 	segna(op_pausa, 4, kp);
 	segna(op_sfondo, 2, !S.sfondo_si);
+	segna(op_orologio, 2, !strcmp(S.orologio, "basso"));
+	for (int i = 0; i < 2; i++) abilita(op_orologio[i], S.collegato && casa_g);
 	for (int i = 0; i < 2; i++) abilita(op_sfondo[i], S.collegato);
 	for (int i = 0; i < N_PAGINE; i++) if (op_pag[i]) {
 		int su = !nascosta(i);

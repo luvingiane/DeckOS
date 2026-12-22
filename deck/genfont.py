@@ -36,7 +36,8 @@ for nome, f, size in (("f_r14", "Inter-Regular", 14), ("f_r16", "Inter-Regular",
                       ("f_s16", "Inter-SemiBold", 16), ("f_s20", "Inter-SemiBold", 20), ("f_s26", "Inter-SemiBold", 26),
                       ("f_b40", "Inter-Bold", 40), ("f_b72", "Inter-Bold", 72)):
     conv(f"fonts/{f}.ttf", TESTO, size, f"gen/{nome}.c")
-conv("fonts/Inter-Bold.ttf", "0x30-0x3A,0x2D", 128, "gen/f_b128.c")   # l'ora grande di Casa: solo cifre, due punti e trattino
+conv("fonts/Inter-Bold.ttf", "0x30-0x3A,0x2D", 128, "gen/f_b128.c")
+conv("fonts/Inter-Bold.ttf", "0x30-0x3A,0x2D", 96, "gen/f_b96.c")   # l'ora grande di Casa: solo cifre, due punti e trattino
 
 with open("icons.h", "w") as h:
     h.write("/* generato da genfont.py: Material Symbols Rounded, riempite */\n")

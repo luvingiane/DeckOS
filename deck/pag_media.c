@@ -16,6 +16,7 @@
 typedef struct {
 	int h, alte, linea;         /* altezza del pannello e dello spettro; y della riga di avanzamento */
 	int destra;                 /* bordo destro: 1000, o la meta' schermo in Casa a griglia */
+	int angolo;                 /* Casa a griglia: l'ora a riposo si mette al centro o in basso */
 	lv_obj_t *pan, *arte[2], *vis, *nero, *zona;
 	int su;                     /* quale delle due arti e' davanti */
 	char chiave[24];
@@ -387,14 +388,13 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	E->rim = etichetta(E->pan, &f_s16, 0xD3DBE8, "");
 	lv_obj_align(E->rim, LV_ALIGN_TOP_RIGHT, destra - 1024, linea + 14);
 
-	/* quando tace: l'ora. In Casa a griglia grande, in basso a sinistra: lo spazio e' tutto suo */
-	int angolo = grande && !completo;
-	E->ora = etichetta(E->pan, angolo ? &f_b128 : &f_b72, C_TXT, "");
-	E->data = etichetta(E->pan, angolo ? &f_s26 : &f_r20, C_TXT2, "");
-	if (angolo) {   /* la data poggia sul margine in basso (14, come i riquadri), l'ora subito sopra */
-		int fondo = 600 - 14 - lv_font_get_line_height(&f_s26);
-		lv_obj_set_pos(E->data, MARGINE, fondo);
-		lv_obj_set_pos(E->ora, MARGINE - 6, fondo - 16 - lv_font_get_line_height(&f_b128));
+	/* quando tace: l'ora. In Casa a griglia la posizione la sceglie Opzioni (S.orologio): vedi posiziona_orologio() */
+	E->angolo = grande && !completo;
+	E->ora = etichetta(E->pan, E->angolo ? &f_b96 : &f_b72, C_TXT, "");
+	E->data = etichetta(E->pan, E->angolo ? &f_s26 : &f_r20, C_TXT2, "");
+	if (E->angolo) {
+		lv_obj_set_width(E->ora, w);
+		lv_obj_set_width(E->data, w);
 	} else {
 		lv_obj_set_pos(E->ora, MARGINE, grande ? 210 : 110);
 		lv_obj_set_pos(E->data, MARGINE + 4, grande ? 298 : 198);
@@ -489,8 +489,30 @@ static void tempo_gioco_testo(lv_obj_t *o)
 	else testo_fmt(o, "Da %d min%s", m, t);
 }
 
+/* Casa a griglia, a riposo: ora e data al centro della zona libera, o in basso a sinistra sul margine dei riquadri */
+static void posiziona_orologio(eroe_t *E)
+{
+	static char era[8];
+	const char *o = S.orologio[0] ? S.orologio : "centro";
+	if (!E->angolo || !strcmp(era, o)) return;
+	snprintf(era, sizeof era, "%s", o);
+	int lo = lv_font_get_line_height(&f_b96), ld = lv_font_get_line_height(&f_s26);
+	int centro = !strcmp(o, "centro");
+	lv_obj_set_style_text_align(E->ora, centro ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+	lv_obj_set_style_text_align(E->data, centro ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+	if (centro) {
+		lv_obj_set_pos(E->ora, MARGINE, 300 - (lo + ld) / 2 - 8);
+		lv_obj_set_pos(E->data, MARGINE, 300 - (lo + ld) / 2 + lo - 4);
+	} else {
+		int fondo = 600 - 14 - ld;
+		lv_obj_set_pos(E->data, MARGINE, fondo);
+		lv_obj_set_pos(E->ora, MARGINE - 4, fondo - 8 - lo);
+	}
+}
+
 static void aggiorna_eroe(eroe_t *E, int pc)
 {
+	posiziona_orologio(E);
 	int pip = pc && S.pip[0];
 	int g = E == &EC && pc && S.gioco[0] && !S.titolo[0] && !S.in_riproduzione;
 	mostra(E->nero, pip); mostra(E->zona, pip);

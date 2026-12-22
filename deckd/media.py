@@ -18,10 +18,11 @@ GIRO = {"None": "Playlist", "Playlist": "Track", "Track": "None"}
 
 
 class Lettori:
-    def __init__(self, tieni=lambda: 600):
-        """tieni(): secondi in cui un lettore in pausa o fermo resta nel pannello; 0 = sempre."""
+    def __init__(self, tieni=lambda: 600, sistema=False):
+        """tieni(): secondi in cui un lettore in pausa o fermo resta nel pannello; 0 = sempre.
+        sistema: il bus di sistema, dove sta shairport-sync su un Raspberry o un server senza desktop."""
         self.tieni = tieni
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM if sistema else Gio.BusType.SESSION, None)
         self.scelto = None
         self.orologio = {}       # posizione stimata per i lettori che la lasciano a zero
         self.senza = set()       # (lettore, funzione) che il lettore accetta ma non esegue

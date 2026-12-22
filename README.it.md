@@ -25,6 +25,7 @@ pixel del box.
 | **Casa** | Il player con quattro riquadri in riga sotto, oppure con quattro o sei riquadri in griglia accanto alla copertina. Ogni riquadro mostra una pagina, un'app, una luce o una VM. |
 | **Opzioni** | Disposizione e contenuto dei riquadri, dopo quanto una pausa riporta Casa all'orologio, quali pagine restano nella dock, Wi-Fi, collegamento, nomi delle uscite audio, spegnimento dello schermo, sfondo, lingua. |
 | **Sfondo** | Si carica dalla pagina di casa-hub (scheda Box), ridotto nel browser; ogni `deckd` lo prepara per il box e compare quando non suona niente. |
+| **AirPlay in casa** | Un `deckd` su un Raspberry o un server legge il suo shairport-sync dal D-Bus di sistema (compilato con `--with-dbus-interface --with-mpris-interface`). Se sul computer che serve il pannello non suona niente, il box mostra la sessione che suona altrove e le manda play/pausa/salto tramite l'hub. Per queste niente copertina, per ora. |
 | **Lingua** | Italiano o inglese, in Opzioni. |
 
 <p>
