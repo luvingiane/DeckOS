@@ -574,7 +574,7 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 	mostra(E->uscita, S.n_uscite > 0);
 	if (c_e || g) {
 		if (g) testo_fmt(E->fonte, S.gioco_amici[0] ? "In gioco · anche %s" : "In gioco%s", S.gioco_amici);
-		else if (S.n_lettori > 1 && S.uscita[0]) testo_fmt(E->fonte, "%s · %s · %d lettori", S.player, S.uscita, S.n_lettori);
+		else if (S.n_lettori > 1 && S.uscita[0]) testo_fmt(E->fonte, "%s · %d lettori · %s", S.player, S.n_lettori, S.uscita);
 		else if (S.n_lettori > 1) testo_fmt(E->fonte, "%s · %d lettori", S.player, S.n_lettori);
 		else testo_fmt(E->fonte, S.uscita[0] ? "%s · %s" : "%s", S.player, S.uscita);
 		const char *tt = g ? S.gioco : S.titolo[0] ? S.titolo : S.uscita;

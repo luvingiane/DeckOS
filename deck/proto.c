@@ -227,7 +227,7 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "modo_rete")) copia(N->modo_rete, sizeof N->modo_rete, v);
 		else if (!strcmp(k, "spegnimento")) N->spegnimento_s = atoi(v);
 		else if (!strcmp(k, "versione")) copia(N->versione, sizeof N->versione, v);
-	} else if (!strcmp(c[0], "A") && n >= 7 && N->n_lettori < MAX_LETTORI) {
+	} else if (!strcmp(c[0], "Y") && n >= 7 && N->n_lettori < MAX_LETTORI) {
 		lettore_t *x = &N->lettori[N->n_lettori++];
 		copia(x->k, sizeof x->k, c[1]); copia(x->nome, sizeof x->nome, c[2]); copia(x->titolo, sizeof x->titolo, c[3]);
 		copia(x->artista, sizeof x->artista, c[4]); x->suona = atoi(c[5]); x->scelto = atoi(c[6]);

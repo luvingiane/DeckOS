@@ -304,7 +304,7 @@ static int video_disegna(const uint8_t *d, int n)
 	if (!jpeg_decodifica(&vj, d, n)) return 0;
 	lv_area_t ar[8];
 	vv_zona_t z[8];
-	ui_video_posto(vposto);
+	if (!in_dissolvenza) ui_video_posto(vposto);     /* durante la dissolvenza il video resta dov'era, poi si allarga */
 	int nz = ui_video_vetri(ar, 8);
 	/* il fotogramma intero, compresi i lati tagliati, in pixel dello schermo */
 	int tutto = LV_MAX(vposto[2], vposto[3] * vj.mw / vj.mh), fuori = (tutto - vposto[2]) / 2;
@@ -334,7 +334,7 @@ static void video(void)
 	if (vsock >= 0 && (strcmp(chi, vchi) || pieno != vpieno)) { video_stacca(); vprossimo = 0; }
 	int r[4];
 	ui_video_posto(r);
-	if (vmostrato && memcmp(r, vposto, sizeof r)) { memcpy(vposto, r, sizeof r); sv_mostra(0, r[0], r[1], r[2], r[3]); }   /* anche a video fermo */
+	if (vmostrato && !in_dissolvenza && memcmp(r, vposto, sizeof r)) { memcpy(vposto, r, sizeof r); sv_mostra(0, r[0], r[1], r[2], r[3]); }   /* anche a video fermo */
 	if (vsock < 0) {
 		if (tick_ms() < vprossimo) return;
 		vprossimo = tick_ms() + 1000;
@@ -430,7 +430,7 @@ static void mostra_schermo(uint8_t *px)
  * (premoltiplicati, quindi basta moltiplicare), alternando i due schermi, e il video intanto va avanti.
  * nuovo = lo schermo appena disegnato e non ancora mostrato; alla fine e' lui quello visibile, come LVGL si aspetta. */
 #define DISS_MS 200
-#define DISS_X 86          /* la dock resta com'e'; pari, per lavorare a due pixel */
+#define DISS_X 0           /* tutto, dock compresa (nel PiP a schermo pieno sparisce anche lei); pari, per lavorare a due pixel */
 static void dissolvi_comandi(uint8_t *nuovo, int verso)
 {
 	uint8_t *altro = nuovo == fb ? fb + SCHERMO : fb, *con = verso > 0 ? nuovo : altro, *dst = altro;

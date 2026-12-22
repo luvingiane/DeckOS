@@ -3,6 +3,7 @@
 Tutto il lavoro pesante si fa qui sul PC: il box riceve pixel pronti (ARGB8888, ordine BGRA)
 e li disegna senza elaborarli.
 """
+import base64
 import colorsys
 import configparser
 import glob
@@ -37,6 +38,8 @@ def chiave(prefisso, dati):
 def leggi_url(url, timeout=6):
     """Byte da file:// o http(s), oppure None."""
     try:
+        if url.startswith("data:") and ";base64," in url:   # la copertina di un altro computer, arrivata dall'hub
+            return base64.b64decode(url.split(",", 1)[1])
         if url.startswith("file://"):
             return Path(urllib.parse.unquote(url[7:])).read_bytes()
         if url.startswith("/"):
@@ -48,6 +51,18 @@ def leggi_url(url, timeout=6):
     except Exception:
         return None
     return None
+
+
+def miniatura_jpeg(dati, lato=240):
+    """Una copertina piccola (JPEG, base64) da mandare agli altri computer tramite l'hub, o ''."""
+    try:
+        im = Image.open(io.BytesIO(dati)).convert("RGB")
+        im.thumbnail((lato, lato))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=80)
+        return base64.b64encode(b.getvalue()).decode()
+    except Exception:
+        return ""
 
 
 def miniatura_youtube(url):

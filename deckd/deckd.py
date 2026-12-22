@@ -227,7 +227,13 @@ class Deck(Casa):
 
     def pubblica(self):
         """Lo stato di questo computer, per l'hub e gli altri."""
-        v = {**self.macchina.stato(), "schermo": SCHERMO, "audio": {k: self.s.get(k) for k in ("titolo", "artista", "play", "player", "volume", "muto")},
+        # solo la musica di qui: una sessione presa da un altro computer non si ripubblica
+        audio = {k: self.s.get(k) for k in ("titolo", "artista", "play", "player", "volume", "muto")}
+        if self.remoto:
+            audio.update(titolo="", artista="", play=0, player="")
+        elif audio["play"] and audio["player"] == "AirPlay":
+            audio["arte"] = self.arte_piccola()
+        v = {**self.macchina.stato(), "schermo": SCHERMO, "audio": audio,
              "limiti": self.limiti.dati, "steam_id": funzioni.steam_id() if SCHERMO else ""}
         if time.monotonic() - self.ia_mandata > 60 or not self.ia_mandata:
             self.registri.aggiorna()
@@ -335,6 +341,14 @@ class Deck(Casa):
             uscite.sort(key=lambda u: (-u["attiva"], ordine[u["tipo"]], u["nome"]))
             self.uscite = uscite[:16]
 
+    def arte_piccola(self):
+        """La copertina di cio' che suona qui, piccola, per gli altri computer (cambia solo col brano)."""
+        url = (self.art_url or ("",))[0]
+        if getattr(self, "arte_mandata", ("", ""))[0] != url:
+            dati = immagini.leggi_url(url) if immagini and url else None
+            self.arte_mandata = (url, immagini.miniatura_jpeg(dati) if dati else "")
+        return self.arte_mandata[1]
+
     def airplay_altrove(self, solo=None):
         """Se qui non suona niente: la sessione AirPlay che suona su un altro computer di casa (Raspberry, server).
         solo: quel computer, scelto a mano sul box; allora va bene anche in pausa (per poterla riprendere)."""
@@ -345,8 +359,9 @@ class Deck(Casa):
                 continue
             if d["id"] != mio and d.get("vivo") and d.get("comandabile") and (au.get("play") or solo) \
                     and au.get("player") == "AirPlay" and au.get("titolo"):
+                arte = f"data:image/jpeg;base64,{au['arte']}" if au.get("arte") else ""
                 return d["id"], {"bus": "", "nome": f"AirPlay · {d['nome']}", "suona": int(bool(au.get("play"))), "titolo": au.get("titolo", ""),
-                                 "artista": au.get("artista", ""), "album": "", "art": "", "url": "", "durata": 0, "pos": -1,
+                                 "artista": au.get("artista", ""), "album": "", "art": arte, "url": "", "durata": 0, "pos": -1,
                                  "misto": -1, "ripeti": -1, "avanti": 1, "indietro": 1}
         return None, None
 
@@ -363,9 +378,15 @@ class Deck(Casa):
                     and (au.get("play") or f"pc:{d['id']}" == att):
                 t.append({"k": f"pc:{d['id']}", "nome": f"AirPlay · {d['nome']}", "titolo": au.get("titolo", ""),
                           "artista": au.get("artista", ""), "suona": int(bool(au.get("play")))})
-        for x in t:
+        visti, unici = set(), []
+        for x in t:   # lo stesso video da due parti (il browser e l'integrazione di Plasma): uno solo
+            chiave = x["titolo"][:40]   # i due titoli dello stesso video differiscono in coda (" - YouTube", il nome del canale)
+            if chiave not in visti or x["k"] == att:
+                visti.add(chiave)
+                unici.append(x)
+        for x in unici:
             x["scelto"] = int(x["k"] == att)
-        return t[:8]
+        return unici[:8]
 
     def media(self):
         locale = not isinstance(self.lettori, SenzaDesktop)
@@ -382,6 +403,12 @@ class Deck(Casa):
                 self.lettore_scelto = ""
         elif sc.startswith("loc:") and not (a and a["bus"] == sc[4:]):
             self.lettore_scelto = ""
+        # la scelta a mano vale finche' suona: se e' in pausa e altrove qualcosa suona, si torna alla scelta automatica
+        if self.lettore_scelto and not (a and a["suona"]):
+            qui = locale and any(x["suona"] for x in self.lettori.elenco())
+            if qui or self.airplay_altrove()[1]:
+                self.lettore_scelto = ""
+                return self.media()
         # senza una scelta a mano: se qui tace o e' in pausa, vince una sessione AirPlay che suona altrove
         if not self.remoto and not self.lettore_scelto and not (a and a["suona"]):
             altro, r = self.airplay_altrove()
@@ -895,7 +922,7 @@ class Deck(Casa):
                 inviate.add(k)
         righe = ["BEGIN"]
         righe += [f"S\t{k}\t{pulisci(v)}" for k, v in s.items()]
-        righe += [f"A\t{pulisci(x['k'])}\t{pulisci(x['nome'])}\t{pulisci(x['titolo'])}\t{pulisci(x['artista'])}\t{x['suona']}\t{x['scelto']}"
+        righe += [f"Y\t{pulisci(x['k'])}\t{pulisci(x['nome'])}\t{pulisci(x['titolo'])}\t{pulisci(x['artista'])}\t{x['suona']}\t{x['scelto']}"
                   for x in self.lettori_casa()]
         righe += [f"U\t{pulisci(u['id'])}\t{pulisci(u['nome'])}\t{u['tipo']}\t{u['attiva']}" for u in self.uscite]
         righe += [f"L\t{pulisci(l['id'])}\t{pulisci(l['nome'])}\t{pulisci(l['stanza'])}\t{l['acceso']}\t{l['lum']}\t{l['dimmer']}"
