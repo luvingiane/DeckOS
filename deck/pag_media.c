@@ -432,7 +432,7 @@ static void riempi_riquadri(int pc);
 static void crea_casa(lv_obj_t *p)
 {
 	casa_p = p;
-	if (casa_g) crea_eroe(&EC, p, 600, 200, 470, G_X - 16, 0);   /* il player a sinistra della griglia, solo play/pausa */
+	if (casa_g) crea_eroe(&EC, p, 600, 200, 548, G_X - 16, 0);   /* a sinistra della griglia, la riga in basso come i riquadri; solo play */
 	else crea_eroe(&EC, p, 350, 170, 296, DESTRA, 0);
 	for (int i = 0; i < n_tile(); i++) {        /* il contenuto: pag_riquadri.c */
 		int x, y, w, h;

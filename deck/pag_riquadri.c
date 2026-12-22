@@ -96,7 +96,7 @@ static const char *riq_nome(int i, int pc)
 
 static void riempi_riquadri(int pc)
 {
-	static char firma[4][240];
+	static char firma[6][240];
 	for (int i = 0; i < n_tile(); i++) {
 		riq_t r;
 		char b[240];
@@ -106,20 +106,23 @@ static void riempi_riquadri(int pc)
 		if (!cambiata(firma[i], sizeof firma[i], b)) continue;
 		lv_obj_t *q = casa_tile[i];
 		lv_obj_clean(q);
+		/* lo spazio vero dentro al riquadro: 212 in riga, 160 in griglia; nei piccoli il nome scende di corpo */
+		int iw = lv_obj_get_style_width(q, 0) - lv_obj_get_style_pad_left(q, 0) - lv_obj_get_style_pad_right(q, 0);
+		const lv_font_t *fn = iw < 150 ? &f_s16 : &f_s20;
 		if (d) lv_image_set_src(lv_image_create(q), d);
 		else etichetta(q, &i_40, r.col, r.ico);
 		if (r.val[0]) {
-			lv_obj_t *v = riga1(q, &f_b40, C_TXT, 170);
+			lv_obj_t *v = riga1(q, &f_b40, C_TXT, iw);
 			lv_label_set_text(v, r.val);
 			lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, -46);
 		}
-		lv_obj_t *n = etichetta(q, &f_s20, C_TXT, "");
-		lv_obj_set_width(n, 170);
+		lv_obj_t *n = etichetta(q, fn, C_TXT, "");
+		lv_obj_set_width(n, iw);
 		lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
-		lv_obj_set_height(n, lv_font_get_line_height(&f_s20) * (r.val[0] || lv_text_get_width(r.nome, strlen(r.nome), &f_s20, 0) <= 170 ? 1 : 2));
+		lv_obj_set_height(n, lv_font_get_line_height(fn) * (r.val[0] || lv_text_get_width(T(r.nome), strlen(T(r.nome)), fn, 0) <= iw ? 1 : 2));
 		lv_label_set_text(n, r.nome);
 		lv_obj_align(n, LV_ALIGN_BOTTOM_LEFT, 0, -20);
-		lv_obj_t *s = riga1(q, &f_r14, C_TXT2, 170);
+		lv_obj_t *s = riga1(q, &f_r14, C_TXT2, iw);
 		lv_label_set_text(s, r.sub);
 		lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 	}
