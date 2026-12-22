@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <ucontext.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <netinet/in.h>
@@ -37,6 +38,9 @@ static int schermo_spento, lum_attuale = -1;
 static int dillo_schermo;      /* deckd manda lo spettro solo a schermo acceso */
 /* collegamento: prima il cavo (192.168.7.1), poi i deckd raggiungibili dal WiFi (riga DECKD, in /tmp/deck.indirizzi) */
 static int su_wifi, candidato, forza_wifi;
+static int corrente = -1, sonda;          /* candidato del collegamento attivo (0 = cavo); prossimo migliore da provare */
+static int tent_fd = -1, tent_i;          /* collegamento in corso, senza fermare l'interfaccia */
+static uint32_t tent_t0;
 static char ip_locale[24] = "192.168.7.2";
 static uint32_t prova_cavo;
 static lv_obj_t *velo;   /* copre lo schermo spento: il primo tocco riaccende e non preme niente */
@@ -112,6 +116,7 @@ void deck_comando(const char *az, const char *id, const char *val)
 
 /* ------------------------------------------------------------ collegamento */
 static void video_via(void);
+static char disp_letta[8];     /* la disposizione di Casa con cui e' partito il deck */
 
 /* chiave e indirizzi arrivano solo dal cavo: restano in RAM (in futuro sulla SD), file leggibili solo da root */
 static void salva_file(const char *p, const char *t)
@@ -146,18 +151,6 @@ void proto_sfida(const char *numero)
 	dillo_schermo = 1;
 }
 
-/* un collegamento TCP con attesa breve: -1 se non risponde */
-static int collega(const char *ip, int porta)
-{
-	int fd = socket(AF_INET, SOCK_STREAM, 0);
-	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(porta) };
-	if (fd < 0 || inet_pton(AF_INET, ip, &a.sin_addr) != 1) { if (fd >= 0) close(fd); return -1; }
-	struct timeval tv = { 0, 300000 };
-	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-	if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) { close(fd); return -1; }
-	return fd;
-}
-
 /* il candidato i: 0 = cavo, poi gli indirizzi "ip:porta" del file; 0 se non c'e' */
 static int indirizzo(int i, char *ip, int *porta)
 {
@@ -179,13 +172,18 @@ static int indirizzo(int i, char *ip, int *porta)
 
 void proto_istantanea(const stato_t *n)
 {
-	if (n->lingua[0] && strcmp(n->lingua, lingua_attuale())) {
-		/* le pagine si costruiscono all'avvio: per cambiare lingua il deck riparte (init lo rilancia in 1 s) */
+	static char disp[8] = "riga";
+	if (disp_letta[0]) { snprintf(disp, sizeof disp, "%s", disp_letta); disp_letta[0] = 0; }   /* quella con cui e' partito: prima del confronto */
+	int lingua = n->lingua[0] && strcmp(n->lingua, lingua_attuale()), casa = n->casa_disp[0] && strcmp(n->casa_disp, disp);
+	if (lingua || casa) {
+		/* le pagine si costruiscono all'avvio: per cambiare lingua o disposizione di Casa il deck riparte (init lo rilancia in 1 s) */
 		FILE *f = fopen("/tmp/deck.lingua", "w");
-		if (f) { fputs(n->lingua, f); fclose(f); }
+		if (f) { fputs(n->lingua[0] ? n->lingua : lingua_attuale(), f); fclose(f); }
+		if ((f = fopen("/tmp/deck.casa", "w"))) { fputs(n->casa_disp[0] ? n->casa_disp : disp, f); fclose(f); }
 		video_via();
 		exit(0);
 	}
+
 	int lum_prima = S.lum_box;
 	S = *n;
 	S.wifi = su_wifi;
@@ -202,42 +200,59 @@ static void scollega(void)
 	proto_azzera();
 }
 
+/* il collegamento nuovo prende il posto di quello di prima */
+static void adotta(int fd, int i, uint32_t ora)
+{
+	if (sock >= 0) scollega();
+	sock = fd;
+	corrente = i;
+	su_wifi = i > 0;
+	struct sockaddr_in me;
+	socklen_t l = sizeof me;
+	if (!getsockname(fd, (struct sockaddr *)&me, &l)) inet_ntop(AF_INET, &me.sin_addr, ip_locale, sizeof ip_locale);
+	proto_azzera();
+	ultimo_dato = ora;
+	dillo_schermo = !su_wifi;   /* senza cavo la prima riga dev'essere la risposta alla sfida */
+	candidato = sonda = 0;
+	prova_cavo = ora + 10000;
+}
+
+/* comincia a collegarsi al candidato i; 0 se in elenco non c'e' */
+static int inizia(int i, uint32_t ora)
+{
+	char ip[24];
+	int porta;
+	if (!indirizzo(i, ip, &porta)) return 0;
+	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(porta) };
+	int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+	if (fd < 0) return 1;
+	if (inet_pton(AF_INET, ip, &a.sin_addr) != 1 || (connect(fd, (struct sockaddr *)&a, sizeof a) < 0 && errno != EINPROGRESS)) { close(fd); return 1; }
+	tent_fd = fd; tent_i = i; tent_t0 = ora;
+	return 1;
+}
+
 static void rete(void)
 {
 	static char buf[65536];
 	uint32_t ora = tick_ms();
-	if (sock < 0 && ora >= prossimo_tentativo) {
-		/* un candidato per giro: il cavo, poi i deckd in WiFi, poi di nuovo il cavo */
-		char ip[24];
-		int porta, fd = -1;
-		if (!indirizzo(candidato, ip, &porta)) candidato = 0, indirizzo(0, ip, &porta);
-		if (!(candidato == 0 && forza_wifi)) fd = collega(ip, porta);
-		if (fd >= 0) {
-			sock = fd;
-			su_wifi = candidato > 0;
-			struct sockaddr_in me;
-			socklen_t l = sizeof me;
-			if (!getsockname(fd, (struct sockaddr *)&me, &l)) inet_ntop(AF_INET, &me.sin_addr, ip_locale, sizeof ip_locale);
-			fcntl(sock, F_SETFL, O_NONBLOCK); proto_azzera(); ultimo_dato = ora;
-			dillo_schermo = !su_wifi;   /* in WiFi la prima riga dev'essere la risposta alla sfida */
-			candidato = 0;
-			prova_cavo = ora + 10000;
-		} else {
-			candidato++;
-			prossimo_tentativo = ora + (candidato == 1 ? 1000 : 300);   /* il giro dei WiFi e' svelto, poi si riparte dal cavo */
-		}
+	/* un tentativo alla volta, non bloccante: quando risponde diventa il collegamento (anche al posto di uno peggiore) */
+	if (tent_fd >= 0) {
+		struct pollfd p = { .fd = tent_fd, .events = POLLOUT };
+		int pronto = poll(&p, 1, 0) > 0, err = 0;
+		socklen_t l = sizeof err;
+		if (pronto) getsockopt(tent_fd, SOL_SOCKET, SO_ERROR, &err, &l);
+		if (pronto && !err) { int fd = tent_fd; tent_fd = -1; adotta(fd, tent_i, ora); }
+		else if (pronto || ora - tent_t0 > 1500) { close(tent_fd); tent_fd = -1; }
 	}
-	/* in WiFi: appena il cavo risponde si torna li' (piu' veloce, e il video passa solo da li') */
-	if (sock >= 0 && su_wifi && !forza_wifi && ora >= prova_cavo) {
-		prova_cavo = ora + 10000;
-		int fd = collega(SERVER_IP, SERVER_PORTA);
-		if (fd >= 0) {
-			scollega();
-			sock = fd;
-			su_wifi = 0;
-			snprintf(ip_locale, sizeof ip_locale, "192.168.7.2");
-			fcntl(sock, F_SETFL, O_NONBLOCK); proto_azzera(); ultimo_dato = ora; dillo_schermo = 1;
-		}
+	if (tent_fd < 0 && sock < 0 && ora >= prossimo_tentativo) {
+		/* senza collegamento: il cavo, poi i deckd dell'elenco, poi di nuovo il cavo */
+		if (candidato == 0 && forza_wifi) candidato = 1;
+		if (!inizia(candidato, ora)) { candidato = 0; prossimo_tentativo = ora + 1000; }
+		else candidato++;
+	} else if (tent_fd < 0 && sock >= 0 && corrente > 0 && ora >= prova_cavo) {
+		/* su una strada di ripiego: ogni 10 s si riprovano quelle prima (cavo, PC col desktop) */
+		if (sonda >= corrente) { sonda = 0; prova_cavo = ora + 10000; }
+		else { int i = sonda++; if (!(i == 0 && forza_wifi)) inizia(i, ora); }
 	}
 	/* niente dati da 6 s (deckd scrive almeno ogni secondo): il collegamento e' morto, si cerca un altro */
 	if (sock >= 0 && ora - ultimo_dato > 6000) scollega();
@@ -591,6 +606,9 @@ int main(void)
 	char lin[4] = "";
 	FILE *fl = fopen("/tmp/deck.lingua", "r");
 	if (fl) { if (fgets(lin, sizeof lin, fl)) lingua_imposta(lin); fclose(fl); }
+	snprintf(disp_letta, sizeof disp_letta, "riga");
+	if ((fl = fopen("/tmp/deck.casa", "r"))) { if (!fgets(disp_letta, sizeof disp_letta, fl)) snprintf(disp_letta, sizeof disp_letta, "riga"); fclose(fl); }
+	ui_casa_disposizione(disp_letta);
 	ui_crea();
 	ui_aggiorna(&S);
 

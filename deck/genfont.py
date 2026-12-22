@@ -11,7 +11,7 @@ lock desktop_windows computer sports_esports cast tune dark_mode light_mode ther
 power_settings_new memory storage schedule speed update hard_drive terminal album power wifi_off close developer_board
 deployed_code graphic_eq bolt arrow_upward database timer shuffle repeat repeat_one expand_more call call_end mic
 mic_off headphones headset_off logout backup shield sell arrow_downward warning mode_fan open_in_new menu chevron_right
-arrow_back bedtime smart_toy payments wifi_password pip_exit pip""".split()
+arrow_back bedtime smart_toy payments wifi_password pip_exit pip translate""".split()
 TESTO = "0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2022,0x2026,0x2192,0x00B0,0x00B7"
 
 punti = {}

@@ -146,3 +146,11 @@
 /* valori che arrivano da deckd e dall'hub */
 { "accesa", "on" }, { "accese", "on" }, { "in corso", "running" }, { "in coda", "queued" }, { "fatto", "done" }, { "fermo", "stuck" },
 { "errore", "error" },
+/* Opzioni */
+{ "Schermo", "Screen" }, { "Disposizione dei riquadri", "Tile layout" },
+{ "In riga sotto al player, o in griglia accanto alla copertina", "In a row under the player, or in a grid next to the cover" },
+{ "Riga", "Row" }, { "Riquadri", "Tiles" },
+{ "Tocca per scegliere cosa mostra ognuno (anche tenendolo premuto in Casa)", "Tap to choose what each one shows (or hold it on Home)" },
+{ "Uscite audio", "Audio outputs" }, { "Tocca un'uscita per darle un nome", "Tap an output to rename it" },
+{ "Nome dell'uscita", "Output name" }, { "Al massimo 40 caratteri", "40 characters at most" }, { "Nome non valido", "Invalid name" },
+{ "In cerca di un computer con deckd", "Looking for a computer running deckd" }, { "%s via Wi-Fi · %s", "%s via Wi-Fi · %s" },

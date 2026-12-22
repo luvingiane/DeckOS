@@ -183,7 +183,7 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "vetro")) copia(N->vetro, sizeof N->vetro, v);
 		else if (!strcmp(k, "casa")) {
 			char *p = c[2];
-			for (int i = 0; i < 4 && p; i++) { char *f = strchr(p, '|'); if (f) *f++ = 0; copia(N->casa[i], sizeof N->casa[0], p); p = f; }
+			for (int i = 0; i < 6 && p; i++) { char *f = strchr(p, '|'); if (f) *f++ = 0; copia(N->casa[i], sizeof N->casa[0], p); p = f; }
 		}
 		else if (!strcmp(k, "ts")) N->ts = atoi(v);
 		else if (!strcmp(k, "pip_si")) N->pip_si = atoi(v);
@@ -218,6 +218,7 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "monitor_ok")) N->monitor_ok = atoi(v);
 		else if (!strcmp(k, "lum_box")) N->lum_box = atoi(v);
 		else if (!strcmp(k, "lingua")) copia(N->lingua, sizeof N->lingua, v);
+		else if (!strcmp(k, "casa_disp")) copia(N->casa_disp, sizeof N->casa_disp, v);
 		else if (!strcmp(k, "modo_rete")) copia(N->modo_rete, sizeof N->modo_rete, v);
 		else if (!strcmp(k, "spegnimento")) N->spegnimento_s = atoi(v);
 		else if (!strcmp(k, "versione")) copia(N->versione, sizeof N->versione, v);

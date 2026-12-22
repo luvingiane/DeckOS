@@ -84,10 +84,20 @@ static void riq_leggi(const char *k, int pc, riq_t *r)
 	}
 }
 
+/* il nome del riquadro i, gia' tradotto (per Opzioni) */
+static const char *riq_nome(int i, int pc)
+{
+	static char b[6][48];
+	riq_t r;
+	riq_leggi(S.casa[i], pc, &r);
+	snprintf(b[i], sizeof b[i], "%s", T(r.nome[0] ? r.nome : "–"));
+	return b[i];
+}
+
 static void riempi_riquadri(int pc)
 {
 	static char firma[4][240];
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < n_tile(); i++) {
 		riq_t r;
 		char b[240];
 		riq_leggi(S.casa[i], pc, &r);

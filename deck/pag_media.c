@@ -15,6 +15,7 @@
 
 typedef struct {
 	int h, alte, linea;         /* altezza del pannello e dello spettro; y della riga di avanzamento */
+	int destra;                 /* bordo destro: 1000, o la meta' schermo in Casa a griglia */
 	lv_obj_t *pan, *arte[2], *vis, *nero, *zona;
 	int su;                     /* quale delle due arti e' davanti */
 	char chiave[24];
@@ -27,7 +28,28 @@ static float spettro[BARRE];        /* 0..1, insegue meta[] a ogni fotogramma */
 static float meta[BARRE];
 static uint32_t pos_tick;           /* quando e' arrivata S.pos */
 static int verso = 1;               /* da che parte entra la prossima arte */
-static lv_obj_t *casa_tile[4], *casa_p;
+static lv_obj_t *casa_tile[6], *casa_p;
+static int n_tile(void) { return casa_g == 3 ? 6 : 4; }
+
+/* dove sta il riquadro i (0-5) nella disposizione scelta */
+static void pos_tile(int i, int *x, int *y, int *w, int *h)
+{
+	if (!casa_g) { *x = PAG_X + i * RIQ_P; *y = 362; *w = RIQ_W; *h = 226; return; }
+	int righe = casa_g == 3 ? 3 : 2;
+	*w = RIQ_W;
+	*h = (G_H - 16 * (righe - 1)) / righe;
+	*x = G_X + (i % 2) * RIQ_P;
+	*y = G_Y + (i / 2) * (*h + 16);
+}
+
+/* due riquadri vicini (0-1, 2-3, 4-5): chiamata e gioco ne prendono il posto */
+static void pos_coppia(int j, int *x, int *y, int *w, int *h)
+{
+	int x2, y2, w2, h2;
+	pos_tile(2 * j, x, y, w, h);
+	pos_tile(2 * j + 1, &x2, &y2, &w2, &h2);
+	*w = x2 + w2 - *x;
+}
 
 static int fin_aperta(void);        /* pag_finestra.c */
 static int in_ritardo(lv_obj_t *s) { return lv_obj_has_state(s, LV_STATE_PRESSED); }
@@ -276,9 +298,10 @@ static void su_via_pip(lv_event_t *e) { (void)e; deck_comando("pip", "", S.pip[0
 static int vid_dissolvi;
 static void su_pip(lv_event_t *e) { (void)e; ui_video_solo(1); vid_dissolvi = -1; }
 
-static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
+static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int destra)
 {
-	int grande = h > 400, w = DESTRA - MARGINE;
+	int grande = h > 400, w = destra - MARGINE, stretto = w < 600;
+	E->destra = destra;
 	E->h = h;
 	E->alte = alte;
 	E->linea = linea;
@@ -305,11 +328,11 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 	lv_obj_add_event_cb(E->vis, disegna_vis, LV_EVENT_DRAW_MAIN, E);
 
 	/* in alto: da dove arriva, volume e uscita */
-	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, 320);
-	lv_obj_set_pos(E->fonte, MARGINE, 34);
+	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, stretto ? w : 320);
+	lv_obj_set_pos(E->fonte, MARGINE, stretto ? 84 : 34);     /* stretto: sotto al volume, che occupa la riga */
 	lv_obj_t *su = base(E->pan);
-	lv_obj_set_size(su, 440, 56);
-	lv_obj_align(su, LV_ALIGN_TOP_RIGHT, DESTRA - 1024, 16);
+	lv_obj_set_size(su, stretto ? 330 : 440, 56);
+	lv_obj_align(su, LV_ALIGN_TOP_LEFT, destra - (stretto ? 330 : 440), 16);
 	lv_obj_set_flex_flow(su, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(su, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(su, 12, 0);
@@ -318,7 +341,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 	lv_obj_add_event_cb(m, su_muto, LV_EVENT_CLICKED, NULL);
 	E->muto = lv_obj_get_child(m, 0);
 	E->vol = lv_slider_create(su);
-	lv_obj_set_size(E->vol, 220, 10);
+	lv_obj_set_size(E->vol, stretto ? 120 : 220, 10);
 	stile_cursore(E->vol);
 	lv_obj_set_style_bg_color(E->vol, C(0xFFFFFF), LV_PART_INDICATOR);
 	lv_obj_add_event_cb(E->vol, su_volume, LV_EVENT_VALUE_CHANGED, NULL);
@@ -333,8 +356,8 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 
 	/* titolo e artista poggiano sulla riga di avanzamento */
 	lv_obj_t *col = base(E->pan);
-	lv_obj_set_size(col, w, linea - 74 - 14);
-	lv_obj_set_pos(col, MARGINE, 74);
+	lv_obj_set_size(col, w, linea - (stretto ? 110 : 74) - 14);
+	lv_obj_set_pos(col, MARGINE, stretto ? 110 : 74);
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(col, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_style_pad_row(col, 2, 0);
@@ -345,7 +368,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 	E->trasc = etichetta(E->pan, &f_s16, 0xD3DBE8, "");
 	lv_obj_set_pos(E->trasc, MARGINE, linea + 14);
 	E->rim = etichetta(E->pan, &f_s16, 0xD3DBE8, "");
-	lv_obj_align(E->rim, LV_ALIGN_TOP_RIGHT, DESTRA - 1024, linea + 14);
+	lv_obj_align(E->rim, LV_ALIGN_TOP_RIGHT, destra - 1024, linea + 14);
 
 	/* quando tace: l'ora */
 	E->ora = etichetta(E->pan, &f_b72, C_TXT, "");
@@ -356,7 +379,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 	/* in Casa solo play/pausa, accanto al titolo; il resto del pannello porta alla pagina Audio */
 	if (!grande) {
 		E->comandi = segno(E->pan, 112, 96, &i_66, ICO_PLAY_ARROW, "play_pausa");
-		lv_obj_set_pos(E->comandi, DESTRA - 100, linea - 112);
+		lv_obj_set_pos(E->comandi, destra - 100, linea - 112);
 		E->play = lv_obj_get_child(E->comandi, 0);
 		lv_obj_set_width(col, w - 130);
 		lv_obj_set_width(E->tit, w - 130);
@@ -370,19 +393,20 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 		return;
 	}
 	/* in Audio: i comandi sotto la riga, centrati; casuale e ripeti ai lati */
-	int alto = 100, largo = 118, passo = largo + 8;
+	int alto = stretto ? 88 : 100, largo = stretto ? 92 : 118, passo = largo + (stretto ? 6 : 8), lato = stretto ? 60 : 84;
+	const lv_font_t *fp = stretto ? &i_56 : &i_66, *fg = stretto ? &i_66 : &i_88;
 	E->comandi = base(E->pan);
 	lv_obj_set_size(E->comandi, w, alto);
 	lv_obj_set_pos(E->comandi, MARGINE, linea + 26);
-	E->misto = segno(E->comandi, 84, 64, &i_28, ICO_SHUFFLE, "misto");
-	E->via_pip = segno(E->comandi, 84, 64, &i_28, ICO_PIP_EXIT, NULL);
+	E->misto = segno(E->comandi, lato, 64, &i_28, ICO_SHUFFLE, "misto");
+	E->via_pip = segno(E->comandi, lato, 64, &i_28, ICO_PIP_EXIT, NULL);
 	lv_obj_add_event_cb(E->via_pip, su_via_pip, LV_EVENT_CLICKED, NULL);
 	lv_obj_align(E->via_pip, LV_ALIGN_LEFT_MID, 0, 0);
-	E->prec = segno(E->comandi, largo, alto, &i_66, ICO_SKIP_PREVIOUS, "precedente");
-	lv_obj_t *b = segno(E->comandi, largo, alto, &i_88, ICO_PLAY_ARROW, "play_pausa");
+	E->prec = segno(E->comandi, largo, alto, fp, ICO_SKIP_PREVIOUS, "precedente");
+	lv_obj_t *b = segno(E->comandi, largo, alto, fg, ICO_PLAY_ARROW, "play_pausa");
 	E->play = lv_obj_get_child(b, 0);
-	E->succ = segno(E->comandi, largo, alto, &i_66, ICO_SKIP_NEXT, "successivo");
-	E->ripeti = segno(E->comandi, 84, 64, &i_28, ICO_REPEAT, "ripeti");
+	E->succ = segno(E->comandi, largo, alto, fp, ICO_SKIP_NEXT, "successivo");
+	E->ripeti = segno(E->comandi, lato, 64, &i_28, ICO_REPEAT, "ripeti");
 	lv_obj_align(E->misto, LV_ALIGN_LEFT_MID, 0, 0);
 	lv_obj_align(E->prec, LV_ALIGN_CENTER, -passo, 0);
 	lv_obj_center(b);
@@ -390,7 +414,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea)
 	lv_obj_align(E->ripeti, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
-static void crea_audio(lv_obj_t *p) { crea_eroe(&EA, p, 600, 220, 440); }
+static void crea_audio(lv_obj_t *p) { crea_eroe(&EA, p, 600, 220, 440, DESTRA); }
 
 static lv_obj_t *gioco_box;          /* apri e chiudi il gioco, in Casa */
 
@@ -408,18 +432,21 @@ static void riempi_riquadri(int pc);
 static void crea_casa(lv_obj_t *p)
 {
 	casa_p = p;
-	crea_eroe(&EC, p, 350, 170, 296);
-	for (int i = 0; i < 4; i++) {        /* il contenuto: pag_riquadri.c */
-		lv_obj_t *q = casa_tile[i] = scheda(p, RIQ_W, 226);
+	if (casa_g) crea_eroe(&EC, p, 600, 200, 440, G_X - 16);   /* il player a sinistra, accanto alla griglia */
+	else crea_eroe(&EC, p, 350, 170, 296, DESTRA);
+	for (int i = 0; i < n_tile(); i++) {        /* il contenuto: pag_riquadri.c */
+		int x, y, w, h;
+		pos_tile(i, &x, &y, &w, &h);
+		lv_obj_t *q = casa_tile[i] = scheda(p, w, h);
 		vetro(q, 0);
-		lv_obj_set_pos(q, PAG_X + i * RIQ_P, 362);
+		lv_obj_set_pos(q, x, y);
 		lv_obj_add_flag(q, LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_add_event_cb(q, su_riquadro, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
 		lv_obj_add_event_cb(q, su_riquadro, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
 	}
 	gioco_box = base(EC.pan);
 	lv_obj_set_size(gioco_box, 200, 84);
-	lv_obj_set_pos(gioco_box, DESTRA - 200, 296 - 100);
+	lv_obj_set_pos(gioco_box, EC.destra - 200, EC.linea - 100);
 	lv_obj_t *a = segno(gioco_box, 92, 84, &i_56, ICO_SPORTS_ESPORTS, NULL), *x = segno(gioco_box, 92, 84, &i_56, ICO_CLOSE, NULL);
 	lv_obj_add_event_cb(a, su_gioco, LV_EVENT_CLICKED, "apri");
 	lv_obj_add_event_cb(x, su_gioco, LV_EVENT_CLICKED, "chiudi");

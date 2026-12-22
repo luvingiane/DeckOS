@@ -64,7 +64,7 @@ def main(registrata, loghi, uscita):
              pos=92000, durata=234000, misto=0, ripeti=1, avanti=1, indietro=1, video=0, ts=1, rete="LAN", epoch=ora, tz=3600,
              lum_box=70, modo_rete="auto", lingua="it", spegnimento=60, versione="2.0", pc_nome="Desktop", srv_nome="Proxmox",
              ia_conf=1, pip_si=0, uscita="Living room", arte=s.get("arte", ""), sfondo=s.get("sfondo", ""), vetro=s.get("vetro", ""),
-             casa="luci|server|ia|schermi", accento=s.get("accento", "7c8cf2"))
+             casa="luci|server|ia|schermi|pc|audio", accento=s.get("accento", "7c8cf2"))
     righe = ["BEGIN"] + [f"S\t{k}\t{v}" for k, v in S.items()]
     righe += ["U\tsink.living\tLiving room\tcasse\t1", "U\tsink.phones\tHeadphones\tcasse\t0",
               "U\tairplay.kitchen\tKitchen\tairplay\t0", "U\tsink.tv\tTV (HDMI)\ttv\t0"]

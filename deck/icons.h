@@ -84,6 +84,7 @@
 #define ICO_WIFI_PASSWORD ""
 #define ICO_PIP_EXIT ""
 #define ICO_PIP ""
+#define ICO_TRANSLATE ""
 #ifdef ICO_TABELLA
 static const struct { const char *nome, *ico; } ICO_NOMI[] = {
 	{ "home", ICO_HOME },
@@ -171,5 +172,6 @@ static const struct { const char *nome, *ico; } ICO_NOMI[] = {
 	{ "wifi_password", ICO_WIFI_PASSWORD },
 	{ "pip_exit", ICO_PIP_EXIT },
 	{ "pip", ICO_PIP },
+	{ "translate", ICO_TRANSLATE },
 };
 #endif

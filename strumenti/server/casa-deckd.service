@@ -1,0 +1,17 @@
+[Unit]
+Description=deckd senza desktop: pannello del box CarPlay a Roma (porta 8772)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=casadeckd
+Environment=HOME=/var/lib/casa-deckd
+ExecStart=/usr/bin/python3 /opt/casa-deckd/app/deckd.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/casa-deckd
+
+[Install]
+WantedBy=multi-user.target

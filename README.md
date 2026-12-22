@@ -22,10 +22,13 @@ pixels the box shows.
 | **Discord** | The current voice call (who is talking, mute) and incoming calls, through a small Vencord plugin. |
 | **AI** | Claude Code and Codex usage at list price, remaining plan limits, jobs from agent-dashboard. |
 | **Wi-Fi** | Network list, password keyboard, saved networks. |
+| **Home** | The player with four tiles in a row below it, or with four or six tiles in a grid next to the cover. Each tile shows a page, an app, a light or a VM. |
+| **Settings** | Tile layout and contents, Wi-Fi, connection, audio output names, screen timeout, language. |
 | **Language** | Italian or English, in Settings. |
 
 <p>
 <img src="docs/screenshots/en/server.png" width="49%"> <img src="docs/screenshots/en/ai.png" width="49%">
+<img src="docs/screenshots/en/home-grid.png" width="49%"> <img src="docs/screenshots/en/settings.png" width="49%">
 <img src="docs/screenshots/en/lights.png" width="49%"> <img src="docs/screenshots/en/wifi.png" width="49%">
 </p>
 
@@ -44,7 +47,10 @@ pixels the box shows.
   C906 core has no GPU and every heavy step happens on the PC. Video is JPEG over a second socket, decoded by a
   decoder written for the C906 (`deck/jpeg_c906.h`) onto the YUV hardware layer under the interface.
 - **`deckd`** runs as a user service on any Linux PC. With the box on USB it uploads the system through FEL at power
-  on (about 1.5 minutes), then serves the panel.
+  on (about 1.5 minutes), then serves the panel. Without a desktop (a Raspberry Pi, a server) it still serves the
+  panel over the network, with what casa-hub knows: when the PC is off, the box connects to the first `deckd` that
+  answers and moves back to the PC when it returns. Box settings (key, brightness, timeout, language, tiles, time zone)
+  live in casa-hub, so every `deckd` shows the same panel.
 - **`casa-hub`** is optional. It lets several PCs see each other, and talks to Proxmox, Homebridge and agent-dashboard.
   It runs in Docker, listens only on the address you give it, and each PC authenticates with its own key (HMAC
   challenge).

@@ -31,41 +31,60 @@ import limiti
 import steam
 import video
 import pc
-# su una macchina senza schermo collegato (un Raspberry) queste librerie possono mancare: resta il resto
+# su una macchina senza schermo collegato (un Raspberry, un server) queste librerie possono mancare: resta il resto,
+# pannello del box compreso (computer, server, luci e IA arrivano dall'hub)
 try:
     import fel
     import finestre
     import funzioni
-    import immagini
     import media
     import voce
     SCHERMO = True
 except (ImportError, ValueError):
     SCHERMO = False
+try:
+    import immagini          # Pillow: senza, il pannello va lo stesso, solo senza loghi
+except ImportError:
+    immagini = None
+
+
+class SenzaDesktop:
+    """Al posto di finestre, Discord, lettori e spettro dove non c'e' un desktop: tutto vuoto, ogni azione non fa nulla."""
+    elenco, proc = [], None
+
+    def __init__(self):
+        self.stato = {"canale": None, "muto": False, "sordo": False, "persone": [], "arrivo": [], "uscite": [], "microfoni": []}
+
+    def __getattr__(self, nome):
+        return lambda *a, **k: None
 
 VERSIONE = "2.0"
 CONF_DIR = Path.home() / ".config" / "carplay-deck"
 CONF = CONF_DIR / "config.json"
 DATI = Path.home() / ".local" / "share" / "carplay-deck"
 PORTA = 8765
+BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp")
+CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio"]   # i riquadri di Casa: quattro, sei in griglia 2x3   # impostazioni del box, non del PC: uguali su ogni deckd
 
 CONFIG_BASE = {
     "modo_rete": "auto",
     "spegnimento_s": 60,
     "lum_box": 80,
     "lingua": "it",                  # lingua del deck: "it" o "en"
-    "casa": ["luci", "server", "app", "schermi"],     # i quattro riquadri di Casa: pagine, app:id, luce:id, guest:tipo:id
+    "fuso": "",                      # fuso orario del box (es. Europe/Rome): vuoto = quello di questo PC
+    "casa": ["luci", "server", "app", "schermi", "pc", "audio"],   # riquadri di Casa: pagine, app:id, luce:id, guest:tipo:id
+    "casa_disp": "riga",             # Casa: riquadri in "riga" sotto al player, o in griglia "2x2" / "2x3" accanto
     "nome_pc": "",          # vuoto: il nome host del PC
-    "server": {"nome": "Proxmox", "lan": "", "tailscale": "",
+    "server": {"nome": "Server", "lan": "", "tailscale": "",
                "utente": "root", "chiave": "~/.ssh/id_ed25519", "nodo": "pve", "proxmenux_porta": 8008,
                "token": "",         # API di Proxmox: utente@pve!nome=segreto (ruolo CasaDeck)
                "avvisi": {"100": "Ospita Docker, agent-dashboard e casa-hub: si fermano anche loro."}},
     "homebridge": {"url": "", "utente": "", "password": ""},
     "monitor": {"display": 1},
     "uscite_nascoste": ["raop_sink."],
-    "nomi_uscite": {},
+    "nomi_uscite": {},              # nomi scelti dal box (Opzioni > Uscite audio): id di PipeWire -> nome
     "app": "auto",          # "auto": le app fissate nella dock di noctalia (o nella barra di Plasma)
-    "hub": {"indirizzi": [], "porta": 8771, "impronta": ""},
+    "hub": {"indirizzi": [], "porta": 8771, "impronta": ""},   # li scrive l'hub quando installa deckd
     "app_extra": [],        # altre app: {"id": ..., "nome": ..., "avvia": [...], "processo": ...}
     "caricamento_automatico": True,
 }
@@ -102,6 +121,13 @@ def esegui(cmd, timeout=6, env=None):
         return 1, str(e)
 
 
+def nome_sistema(d):
+    """Il nome che PipeWire da' a un'uscita, senza il tipo di collegamento: "AC511 USB SoundBar Analog Stereo" -> "AC511 USB SoundBar"."""
+    d = re.sub(r"\s+(Analog|Digital)\s+(Stereo|Surround[^()]*|Mono)\b", "", d)
+    d = re.sub(r"\s*\((HDMI)[^)]*\)", " (HDMI)", d)
+    return re.sub(r"\s{2,}", " ", d).strip()
+
+
 def pulisci(v):
     return str(v).replace("\t", " ").replace("\n", " ").replace("\r", " ")
 
@@ -122,6 +148,7 @@ MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", 
 class Deck(Casa):
     def __init__(self):
         self.c = carica_config()
+        self.applica_fuso()
         self.s = {"volume": 0, "muto": 0, "play": 0, "titolo": "", "artista": "",
                   "album": "", "player": "", "lum_monitor": 50, "monitor_ok": 0}
         self.uscite, self.app = [], []
@@ -136,6 +163,8 @@ class Deck(Casa):
             self.lettori, self.spettro = media.Lettori(), media.Spettro()
             self.finestre = finestre.Finestre(self.novita)
             self.voce = voce.Discord(self.novita)
+        else:
+            self.lettori = self.spettro = self.finestre = self.voce = SenzaDesktop()
         self.macchina, self.registri, self.ia_mandata = pc.Macchina(), ia.Registri(), 0
         v = Path(__file__).with_name("VERSIONE")
         self.hub = collegamento.Collegamento(
@@ -179,8 +208,12 @@ class Deck(Casa):
         if time.monotonic() - self.ia_mandata > 60 or not self.ia_mandata:
             self.registri.aggiorna()
             v["ia"] = self.registri.righe()
+        v["pannello"] = self.indirizzi_propri()
         if self.hub.stato == "collegato":
             self.hub.ciclo.call_soon_threadsafe(self.hub.manda, v)
+            if time.monotonic() - getattr(self, "box_allineato", -1e9) > 30:
+                self.box_allineato = time.monotonic()
+                self.allinea_box()
             if "ia" in v:
                 self.ia_mandata = time.monotonic()
         else:
@@ -266,7 +299,7 @@ class Deck(Casa):
                     continue
                 tipo = ("airplay" if nome.startswith("airplay_rx_") else "gruppo" if nome.startswith("airplay_mr_")
                         else "tv" if "hdmi" in nome else "casse")
-                bello = self.c["nomi_uscite"].get(nome) or k.get("description") or nome
+                bello = self.c["nomi_uscite"].get(nome) or nome_sistema(k.get("description", "")) or nome
                 if tipo == "airplay" and bello == nome:
                     bello = nome.replace("airplay_rx_", "").capitalize()
                 if tipo == "gruppo" and bello == nome:
@@ -437,9 +470,11 @@ class Deck(Casa):
             if rc:
                 return "Il monitor non risponde"
             self.s["lum_monitor"] = int(val)
-        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua"):
+        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua", "casa_disp"):
             if az == "lingua" and val in ("it", "en"):
                 self.c["lingua"] = val
+            elif az == "casa_disp" and val in ("riga", "2x2", "2x3"):
+                self.c["casa_disp"] = val
             elif az == "modo_rete" and val in ("auto", "lan", "tailscale"):
                 self.c["modo_rete"] = val
             elif az == "lum_box":
@@ -447,13 +482,25 @@ class Deck(Casa):
             elif az == "spegnimento":
                 self.c["spegnimento_s"] = max(0, int(val))
             salva_config(self.c)
+            if az != "modo_rete":
+                self.allinea_box(True)
         elif az.startswith("guest_") or az in ("luce", "luce_lum", "luci_tutte"):
             return self.comando_casa(az, id_, val)
-        elif az == "casa":             # un riquadro di Casa: quale (0-3) e cosa mostra
-            if id_ not in ("0", "1", "2", "3") or not re.fullmatch(r"[^\s|]{1,90}", val):
+        elif az == "nome_uscita":      # il nome di un'uscita audio, scelto dal box; vuoto = quello del sistema
+            if not re.fullmatch(r"[^\t\n|]{0,40}", val):
+                return "Nome non valido"
+            if val.strip():
+                self.c["nomi_uscite"][id_] = val.strip()
+            else:
+                self.c["nomi_uscite"].pop(id_, None)
+            salva_config(self.c)
+        elif az == "casa":             # un riquadro di Casa: quale (0-5) e cosa mostra
+            if id_ not in ("0", "1", "2", "3", "4", "5") or not re.fullmatch(r"[^\s|]{1,90}", val):
                 return "Riquadro non valido"
+            self.c["casa"] = (self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]
             self.c["casa"][int(id_)] = val
             salva_config(self.c)
+            self.allinea_box(True)
         elif az == "pip":
             w = next((x for x in self.finestre.elenco if x["pip"]), None)
             if val == "chiudi":
@@ -516,15 +563,21 @@ class Deck(Casa):
         return ""
 
     def faccia(self, url, lato):
+        if not immagini:          # senza Pillow niente immagini
+            return ""
         if not url.startswith("https://cdn.discordapp.com/"):
             return ""
         return self.scarica_img(f"v{lato}" + immagini.chiave("", url.encode()), url, lambda d: immagini.tondo(d, lato))
 
     def logo(self, url):
+        if not immagini:          # senza Pillow niente immagini
+            return ""
         return self.scarica_img("l" + immagini.chiave("", url.encode()), url, lambda d: immagini.logo(d, 28)) if url.startswith("https://") else ""
 
     def marchio(self, stato, lato=40):
         """Logo della distribuzione di un computer, dal suo stato."""
+        if not immagini:          # senza Pillow niente immagini
+            return ""
         nome = stato.get("logo") or pc.logo_da(stato.get("so"))
         if not re.fullmatch(r"[a-z0-9-]{2,40}", nome or ""):
             return ""
@@ -726,7 +779,7 @@ class Deck(Casa):
                  pip=next((w["id"] for w in self.finestre.elenco if w["pip"] and not w["ridotta"]), "") if video.cattura_presente() else "",
                  ia_conf=int(bool(self.c["hub"].get("impronta"))),
                  pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
-                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join(self.c["casa"]), accento=f"{self.art['accento']:06x}")
+                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), accento=f"{self.art['accento']:06x}")
         v = self.voce.stato
         v_righe = []
         if v["canale"]:
@@ -735,7 +788,8 @@ class Deck(Casa):
             v_righe += [f"P\t{pulisci(p['nome'])}\t{self.faccia(p['avatar'], 64)}\t{int(p['parla'])}\t{int(p['muto'] or p['sordo'])}"
                         for p in v["persone"]]
         v_righe += [f"R\t{pulisci(a['id'])}\t{pulisci(a['nome'])}\t{self.faccia(a['avatar'], 128)}\t{int(a['gruppo'])}" for a in v["arrivo"]]
-        servono = ([n + self.art["vetro"] for n in immagini.VETRI] if self.art["vetro"] else []) + [self.art["arte"], self.art["sfondo"]] + [a["logo"] for a in self.app]
+        griglia = self.c.get("casa_disp", "riga") != "riga"        # il vetro dei riquadri: solo la zona che serve
+        servono = ([n + self.art["vetro"] for n in ("v", "q" if griglia else "t")] if self.art["vetro"] else []) + [self.art["arte"], self.art["sfondo"]] + [a["logo"] for a in self.app]
         servono += [self.marchio(d["stato"]) for d in (self.casa_hub() or {"dispositivi": []})["dispositivi"]] + [self.marchio(self.macchina.fisso)]
         servono += [self.marchio(g, n) for g in self.guest for n in (28, 40)]
         servono += [self.logo(x["url"]) for g in self.guest for x in g["app"]]
@@ -771,19 +825,71 @@ class Deck(Casa):
         return b"".join(blocchi) + ("\n".join(righe) + "\n").encode()
 
     def chiave_box(self):
-        """Chiave del box (32 byte, esadecimale): passa solo sul cavo; dal WiFi il box la dimostra con la sfida."""
+        """Chiave del box (32 byte, esadecimale): passa solo sul cavo; senza cavo il box la dimostra con la sfida.
+        E' una sola per tutti i deckd: la tiene l'hub (allinea_box), qui ne resta la copia."""
         if not re.fullmatch(r"[0-9a-f]{64}", self.c.get("box_chiave", "")):
             self.c["box_chiave"] = secrets.token_hex(32)
             salva_config(self.c)
         return self.c["box_chiave"]
 
-    def indirizzi_box(self):
-        """Dove il box cerca questo deckd senza cavo: gli IPv4 di casa di questo PC, poi i ripieghi (box_ripieghi)."""
+    def applica_fuso(self):
+        """Ora e date del box nel suo fuso, anche se questo PC (un Raspberry in UTC) ne ha un altro."""
+        if not self.c.get("fuso") and SCHERMO:     # il PC col desktop propone il suo
+            try:
+                self.c["fuso"] = os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
+            except IndexError:
+                return
+        f = self.c.get("fuso", "")
+        if re.fullmatch(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+)*", f) and Path("/usr/share/zoneinfo", f).exists() and os.environ.get("TZ") != f:
+            os.environ["TZ"] = f
+            time.tzset()
+
+    def allinea_box(self, cambiate=False, solo=None):
+        """Chiave e impostazioni del box (BOX_COMUNI) uguali su ogni deckd: le tiene l'hub.
+        cambiate: le nostre sono appena cambiate dal box, vanno all'hub; altrimenti vince l'hub.
+        solo: le sole impostazioni da mandare (quelle che l'hub non ha ancora)."""
+        manda = solo if solo is not None else {k: self.c.get(k) for k in BOX_COMUNI} if cambiate else None
+        try:
+            e = self.hub.chiedi(t="box", chiave=self.chiave_box(), imp=manda)
+        except OSError:
+            return
+        v = e.get("v") if isinstance(e, dict) else None
+        if not isinstance(v, dict):
+            return
+        k, imp, nuove = v.get("chiave"), v.get("imp") or {}, False
+        if isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k) and k != self.c["box_chiave"]:
+            self.c["box_chiave"], nuove = k, True
+            log("chiave del box presa dall'hub")
+        mancano = {x: self.c[x] for x in BOX_COMUNI if x not in imp and self.c.get(x)}
+        if mancano and not cambiate and solo is None:   # quelle che l'hub non ha ancora: partono le nostre, solo quelle
+            return self.allinea_box(solo=mancano)
+        for x in BOX_COMUNI:
+            if x in imp and imp[x] != self.c.get(x) and type(imp[x]) is type(CONFIG_BASE[x]):
+                self.c[x], nuove = imp[x], True
+        if nuove:
+            salva_config(self.c)
+            self.applica_fuso()
+            self.novita()
+
+    def indirizzi_propri(self):
+        """Dove un box raggiunge il pannello di questo deckd: gli IPv4 di casa (no cavo, Tailscale, Docker)."""
         rc, out = esegui(["ip", "-4", "-o", "addr", "show", "scope", "global"])
-        tailscale = ipaddress.ip_network("100.64.0.0/10")
-        ip = [x.split()[3].split("/")[0] for x in out.splitlines()] if rc == 0 else []
-        ip = [x for x in ip if not x.startswith("192.168.7.") and ipaddress.ip_address(x) not in tailscale]
-        return [f"{x}:{PORTA}" for x in ip] + [str(x) for x in self.c.get("box_ripieghi", [])]
+        tailscale, porta = ipaddress.ip_network("100.64.0.0/10"), self.c.get("porta_box", PORTA)
+        r = []
+        for x in out.splitlines() if rc == 0 else []:
+            nome, ip = x.split()[1], x.split()[3].split("/")[0]
+            if nome.startswith(("docker", "br-", "veth", "tailscale")) or ip.startswith("192.168.7.") or ipaddress.ip_address(ip) in tailscale:
+                continue
+            r.append(f"{ip}:{porta}")
+        return r
+
+    def indirizzi_box(self):
+        """Dove il box cerca un pannello senza cavo, in ordine: questo PC, gli altri deckd dell'hub, i ripieghi."""
+        r = self.indirizzi_propri()
+        for d in (self.casa_hub() or {}).get("dispositivi", []):
+            r += [x for x in (d.get("stato") or {}).get("pannello", []) if isinstance(x, str)]
+        r += [str(x) for x in self.c.get("box_ripieghi", [])]
+        return [x for i, x in enumerate(r) if x not in r[:i] and re.fullmatch(r"[0-9.]{7,15}:\d{1,5}", x)][:8]
 
     async def sfida(self, r, w, peer):
         """Chi arriva senza cavo deve dimostrare la chiave del box: HMAC-SHA256 di un numero mai usato."""
@@ -800,8 +906,8 @@ class Deck(Casa):
         return False
 
     async def cliente(self, r, w):
-        peer = w.get_extra_info("peername")[0]
-        cavo = peer.startswith("192.168.7.") or peer == "127.0.0.1"
+        peer, qui_ip = w.get_extra_info("peername")[0], w.get_extra_info("sockname")[0]
+        cavo = (peer.startswith("192.168.7.") and qui_ip == "192.168.7.1") or peer == "127.0.0.1"   # il cavo e' solo la USB di questo PC
         if not cavo and not await self.sfida(r, w, peer):
             w.close()
             return
@@ -814,7 +920,7 @@ class Deck(Casa):
             w.write(f"CHIAVE\t{self.chiave_box()}\nDECKD\t{','.join(dove)}\n".encode())
             reti = await asyncio.to_thread(self.wifi_rete)
             w.write("".join(f"WIFI\t{pulisci(x['ssid'])}\t{pulisci(x['password'])}\n" for x in reti).encode())
-        if peer.startswith("192.168.7."):
+        if cavo and peer != "127.0.0.1":
             self.tieni_reti = asyncio.create_task(manda_al_cavo())
 
         inviate, qui = set(), object()
@@ -936,7 +1042,7 @@ class Deck(Casa):
         return [x for x in self.c.get("wifi", []) if x.get("ssid")]
 
     def aggiorna_dopo(self, az):
-        if az in ("volume", "muto", "uscita"):
+        if az in ("volume", "muto", "uscita", "nome_uscita"):
             self.audio()
         elif az == "media":
             time.sleep(0.3)
@@ -1060,9 +1166,11 @@ class Deck(Casa):
 
     async def avvia(self):
         comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60)]
-        if not SCHERMO:
-            log(f"deckd {VERSIONE} senza schermo")
-            await asyncio.gather(*comuni)
+        if not SCHERMO:   # niente desktop: il pannello si', con cio' che arriva dall'hub; solo da rete, con la sfida
+            porta = self.c.get("porta_box", PORTA)
+            srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
+            log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
+            await asyncio.gather(*comuni, srv.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)

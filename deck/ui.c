@@ -40,6 +40,13 @@ LV_FONT_DECLARE(i_22); LV_FONT_DECLARE(i_28); LV_FONT_DECLARE(i_40); LV_FONT_DEC
 #define DOCK_H (600 - 2 * DOCK_Y)
 #define DOCK_W 76
 #define PAG_X 104
+/* Casa: riquadri in riga sotto al player (0), o in griglia 2x2 / 2x3 nella meta' destra (2, 3), accanto alla copertina */
+#define G_X 560
+#define G_Y 14
+#define G_W 440
+#define G_H 574
+static int casa_g;
+void ui_casa_disposizione(const char *d) { casa_g = d && !strcmp(d, "2x3") ? 3 : d && !strcmp(d, "2x2") ? 2 : 0; }
 #define PAG_Y 80
 #define PAG_W 900
 #define PAG_H 508
@@ -158,10 +165,10 @@ static void disegna_vetro(lv_event_t *e)
 	lv_area_t a;
 	lv_obj_get_coords(o, &a);
 	char k[28];
-	snprintf(k, sizeof k, "%c%s", dock ? 'v' : 't', S.vetro);
+	snprintf(k, sizeof k, "%c%s", dock ? 'v' : casa_g ? 'q' : 't', S.vetro);
 	const lv_image_dsc_t *d = S.vetro[0] && !video_sotto() ? deck_immagine(k) : NULL;
 	if (d) {
-		lv_area_t i = { dock ? DOCK_X : PAG_X, dock ? DOCK_Y : 362, 0, 0 };
+		lv_area_t i = { dock ? DOCK_X : casa_g ? G_X : PAG_X, dock ? DOCK_Y : casa_g ? G_Y : 362, 0, 0 };
 		i.x2 = i.x1 + d->header.w - 1; i.y2 = i.y1 + d->header.h - 1;
 		lv_draw_image_dsc_t n;
 		lv_draw_image_dsc_init(&n);
@@ -493,7 +500,7 @@ static void disponi_dock(void)
 	era = c;
 	int n = 0;
 	for (int i = 0; i < N_PAGINE; i++) n += i != P_CASA && (c >> i & 1);
-	int passo = n > 7 ? 54 : 60;                 /* ora, rete e Casa lasciano 434 punti */
+	int passo = n > 7 ? 50 : 52;                 /* stretti al centro: si staccano da ora e rete in alto e da Casa in basso */
 	for (int i = 0, y = (DOCK_H - n * passo + passo - 52) / 2 + (n > 7 ? 4 : 0); i < N_PAGINE; i++) {
 		if (i == P_CASA) { lv_obj_set_pos(nav_btn[i], 10, DOCK_H - 64); continue; }
 		mostra(nav_btn[i], c >> i & 1);

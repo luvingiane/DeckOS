@@ -43,7 +43,8 @@ typedef struct {
 	int pip_si;                 /* cio' che suona e' un video che si puo' mettere in PiP */
 	char gioco[80], gioco_id[16], gioco_amici[96]; long gioco_da; int gioco_min;   /* gioco Steam in corso */
 	char vetro[24];             /* v+chiave: vetro della dock, t+chiave: fascia dei riquadri di Casa */
-	char casa[4][96];           /* cosa mostrano i riquadri di Casa */
+	char casa[6][96];           /* cosa mostrano i riquadri di Casa (4, o 6 in griglia 2x3) */
+	char casa_disp[8];          /* disposizione di Casa: "riga", "2x2", "2x3" */
 	char arte[24], sfondo[24];  /* chiavi delle immagini mandate da deckd, vuote senza copertina */
 	uint32_t accento;           /* colore preso dalla copertina, 0 = nessuno */
 	uscita_t uscite[MAX_USCITE]; int n_uscite;
@@ -82,6 +83,8 @@ void deck_comando(const char *azione, const char *id, const char *valore);
 /* lingua (lingua.c): T() traduce un testo italiano nella lingua scelta */
 const char *T(const char *s);
 void lingua_imposta(const char *codice);
+void ui_casa_disposizione(const char *d);   /* prima di ui_crea */
+void ui_opzioni_in_fondo(void);             /* simulatore: Opzioni scorsa fino in fondo */
 const char *lingua_attuale(void);
 /* WiFi del box (pag_wifi.c): 1 se il comando e' solo del box, 0 se va anche a deckd */
 int ui_wifi_comando(const char *azione, const char *id, const char *valore);

@@ -40,9 +40,11 @@ static void riempi_voce(void)
 	if (vo_box) lv_obj_delete(vo_box);
 	vo_box = NULL;
 	if (!S.voce) return;
-	vo_box = scheda(casa_p, RIQ_P + RIQ_W, 226);
+	int x, y, w, h;
+	pos_coppia(1, &x, &y, &w, &h);
+	vo_box = scheda(casa_p, w, h);
 	vetro(vo_box, 0);
-	lv_obj_set_pos(vo_box, PAG_X + 2 * RIQ_P, 362);
+	lv_obj_set_pos(vo_box, x, y);
 	lv_obj_t *l = riga1(vo_box, &f_s20, C_TXT, 300);
 	lv_label_set_text(l, S.voce_canale);
 	if (S.voce_luogo[0]) {
@@ -118,13 +120,15 @@ static void disponi_casa(int pc)
 	char b[200];
 	snprintf(b, sizeof b, "%d%d%s|%s", g, S.voce, S.gioco, S.gioco_amici);
 	if (!cambiata(firma, sizeof firma, b)) { tempo_gioco(); return; }
-	for (int i = 0; i < 4; i++) mostra(casa_tile[i], i < 2 ? !(g && S.voce) : !(g || S.voce));
+	for (int i = 0; i < n_tile(); i++) mostra(casa_tile[i], i < 2 ? !(g && S.voce) : i < 4 ? !(g || S.voce) : 1);
 	if (gi_box) lv_obj_delete(gi_box);
 	gi_box = NULL;
 	if (!g) return;
-	gi_box = scheda(casa_p, RIQ_P + RIQ_W, 226);
+	int x, y, w, h;
+	pos_coppia(S.voce ? 0 : 1, &x, &y, &w, &h);
+	gi_box = scheda(casa_p, w, h);
 	vetro(gi_box, 0);
-	lv_obj_set_pos(gi_box, PAG_X + (S.voce ? 0 : 2 * RIQ_P), 362);
+	lv_obj_set_pos(gi_box, x, y);
 	etichetta(gi_box, &i_40, C_OK, ICO_SPORTS_ESPORTS);
 	lv_obj_t *l;
 	if (S.gioco_amici[0]) {

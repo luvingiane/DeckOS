@@ -22,10 +22,13 @@ pixel del box.
 | **Discord** | La chiamata in corso (chi parla, microfono) e quelle in arrivo, attraverso un piccolo plugin Vencord. |
 | **IA** | Consumi di Claude Code e Codex a prezzo di listino, quanto resta dei limiti dell'abbonamento, lavori di agent-dashboard. |
 | **Wi-Fi** | Elenco delle reti, tastiera per la password, reti salvate. |
+| **Casa** | Il player con quattro riquadri in riga sotto, oppure con quattro o sei riquadri in griglia accanto alla copertina. Ogni riquadro mostra una pagina, un'app, una luce o una VM. |
+| **Opzioni** | Disposizione e contenuto dei riquadri, Wi-Fi, collegamento, nomi delle uscite audio, spegnimento dello schermo, lingua. |
 | **Lingua** | Italiano o inglese, in Opzioni. |
 
 <p>
 <img src="docs/screenshots/it/server.png" width="49%"> <img src="docs/screenshots/it/ai.png" width="49%">
+<img src="docs/screenshots/it/home-grid.png" width="49%"> <img src="docs/screenshots/it/settings.png" width="49%">
 <img src="docs/screenshots/it/lights.png" width="49%"> <img src="docs/screenshots/it/wifi.png" width="49%">
 </p>
 
@@ -45,7 +48,10 @@ pixel del box.
   socket e lo decodifica un decoder scritto per il C906 (`deck/jpeg_c906.h`) sullo strato YUV hardware, sotto
   l'interfaccia.
 - **`deckd`** gira come servizio utente su qualsiasi PC Linux. Col box collegato via USB, all'accensione gli carica il
-  sistema via FEL (circa un minuto e mezzo), poi gli serve il pannello.
+  sistema via FEL (circa un minuto e mezzo), poi gli serve il pannello. Anche senza desktop (un Raspberry Pi, un server)
+  serve il pannello in rete, con quello che sa casa-hub: a PC spento il box si collega al primo `deckd` che risponde e
+  torna al PC quando si riaccende. Le impostazioni del box (chiave, luminosità, spegnimento, lingua, riquadri, fuso
+  orario) stanno in casa-hub, così ogni `deckd` mostra lo stesso pannello.
 - **`casa-hub`** è facoltativo. Fa vedere tra loro più PC e parla con Proxmox, Homebridge e agent-dashboard. Gira in
   Docker, ascolta solo sull'indirizzo che gli dai, e ogni PC si presenta con la sua chiave (sfida HMAC).
 

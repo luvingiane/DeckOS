@@ -11,6 +11,7 @@ static pid_t wifi_pid;
 static char wifi_dir[64] = "/tmp";
 static lv_obj_t *tast_box, *tast_ta;
 static char tast_ssid[72];
+static int (*tast_cb)(const char *testo);   /* 1 = accettato, la tastiera si chiude */
 
 static void wifi_lancia(const char *a, const char *b, const char *c)
 {
@@ -21,6 +22,26 @@ static void wifi_lancia(const char *a, const char *b, const char *c)
 	snprintf(wifi_coda[wifi_n][1], 72, "%s", b ? b : "");
 	snprintf(wifi_coda[wifi_n][2], 72, "%s", c ? c : "");
 	wifi_n++;
+}
+
+static FILE *wifi_file(const char *n);
+static void sfuggi(char *s);
+
+/* una riga sullo stato del WiFi, per Opzioni */
+static void wifi_riassunto(char *b, size_t n)
+{
+	char r[128], ssid[72] = "", ip[24] = "", st[32] = "";
+	FILE *f = wifi_file("stato");
+	while (f && fgets(r, sizeof r, f)) {
+		r[strcspn(r, "\n")] = 0;
+		if (!strncmp(r, "ssid=", 5)) snprintf(ssid, sizeof ssid, "%s", r + 5);
+		else if (!strncmp(r, "ip_box=", 7)) snprintf(ip, sizeof ip, "%s", r + 7);
+		else if (!strncmp(r, "wpa_state=", 10)) snprintf(st, sizeof st, "%s", r + 10);
+	}
+	if (f) fclose(f);
+	sfuggi(ssid);
+	if (!strcmp(st, "COMPLETED")) snprintf(b, n, ip[0] ? "%s · %s" : "%s", ssid, ip);
+	else snprintf(b, n, "%s", T(st[0] ? "Non collegato" : "Spento"));
 }
 
 void ui_wifi_ricorda(const char *ssid, const char *pw) { wifi_lancia("ricorda", ssid, pw); }
@@ -161,14 +182,17 @@ static void tast_chiudi(lv_event_t *e)
 
 static void tast_fatto(lv_event_t *e)
 {
-	if (!tast_box) return;
-	const char *pw = lv_textarea_get_text(tast_ta);
+	if (tast_box && tast_cb(lv_textarea_get_text(tast_ta))) tast_chiudi(e);
+}
+
+static int password_wifi(const char *pw)
+{
 	size_t n = strlen(pw);
-	if (n < 8 || n > 63 || strpbrk(pw, "\t\n")) { ui_avviso("La password va da 8 a 63 caratteri"); return; }
+	if (n < 8 || n > 63 || strpbrk(pw, "\t\n")) { ui_avviso("La password va da 8 a 63 caratteri"); return 0; }
 	wifi_lancia("collega", tast_ssid, pw);
 	deck_comando("wifi_salva", tast_ssid, pw);
-	tast_chiudi(e);
 	ui_avviso("Collegamento in corso");
+	return 1;
 }
 
 static void tast_occhio(lv_event_t *e)
@@ -184,10 +208,12 @@ static void tast_tasto(lv_event_t *e)
 	else if (lv_event_get_code(e) == LV_EVENT_CANCEL) tast_chiudi(e);
 }
 
-static void chiedi_password(const char *ssid)
+/* tastiera a tutto schermo: titolo, testo di partenza, campo segreto o no; cb decide cosa farne */
+static void tastiera(const char *titolo, const char *iniziale, int segreta, int (*cb)(const char *))
 {
+	const char *ssid = titolo;
 	tast_chiudi(NULL);
-	snprintf(tast_ssid, sizeof tast_ssid, "%s", ssid);
+	tast_cb = cb;
 	tast_box = base(lv_layer_top());
 	lv_obj_set_size(tast_box, 1024, 600);
 	lv_obj_set_style_bg_color(tast_box, C(0), 0);
@@ -206,10 +232,11 @@ static void chiedi_password(const char *ssid)
 
 	tast_ta = lv_textarea_create(p);
 	lv_textarea_set_one_line(tast_ta, true);
-	lv_textarea_set_password_mode(tast_ta, true);
+	lv_textarea_set_password_mode(tast_ta, segreta);
 	lv_textarea_set_password_show_time(tast_ta, 800);
 	lv_textarea_set_max_length(tast_ta, 63);
-	lv_textarea_set_placeholder_text(tast_ta, "Password");
+	if (segreta) lv_textarea_set_placeholder_text(tast_ta, T("Password"));
+	lv_textarea_set_text(tast_ta, iniziale);
 	lv_obj_set_size(tast_ta, 744, 60);
 	lv_obj_set_pos(tast_ta, 28, 80);
 	lv_obj_set_style_text_font(tast_ta, &lv_font_montserrat_20, 0);
@@ -224,8 +251,10 @@ static void chiedi_password(const char *ssid)
 	lv_obj_set_style_pad_ver(tast_ta, 16, 0);
 	lv_obj_set_style_bg_color(tast_ta, C(acc), LV_PART_CURSOR);
 	lv_obj_add_state(tast_ta, LV_STATE_FOCUSED);
-	lv_obj_t *o = tondo(p, 60, &i_28, ICO_WIFI_PASSWORD, tast_occhio);
-	lv_obj_set_pos(o, 786, 80);
+	if (segreta) {
+		lv_obj_t *o = tondo(p, 60, &i_28, ICO_WIFI_PASSWORD, tast_occhio);
+		lv_obj_set_pos(o, 786, 80);
+	} else lv_obj_set_width(tast_ta, 818);
 
 	lv_obj_t *k = lv_keyboard_create(p);
 	lv_keyboard_set_textarea(k, tast_ta);
@@ -249,6 +278,12 @@ static void chiedi_password(const char *ssid)
 	lv_obj_add_event_cb(tast_ta, tast_tasto, LV_EVENT_READY, NULL);
 	lv_obj_add_event_cb(tast_ta, tast_tasto, LV_EVENT_CANCEL, NULL);
 	entra(p, 40, 180);
+}
+
+static void chiedi_password(const char *ssid)
+{
+	snprintf(tast_ssid, sizeof tast_ssid, "%s", ssid);
+	tastiera(ssid, "", 1, password_wifi);
 }
 
 /* ------------------------------------------------------------ comandi e ciclo */

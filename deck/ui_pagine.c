@@ -520,26 +520,149 @@ static lv_obj_t *voce(lv_obj_t *p, int y, int h, const char *ico, const char *ti
 	return c;
 }
 
+/* Opzioni: sezioni una sotto l'altra, la pagina scorre. Ogni cosa che altrove si fa con un gesto qui ha il suo posto. */
+static lv_obj_t *op_col, *op_disp[3], *op_wifi, *op_riq[6], *op_riq_l[6], *op_usc, *op_usc_rig;
+static char op_usc_firma[512], op_usc_id[96];
+static const char *DISP_ID[3] = { "riga", "2x2", "2x3" };
+static const char *DISP_TXT[3] = { "Riga", "2×2", "2×3" };
+static void riq_scegli(int i);                                /* pag_riquadri.c */
+static const char *riq_nome(int i, int pc);
+
+static void su_disp(lv_event_t *e) { deck_comando("casa_disp", "", DISP_ID[(int)(intptr_t)lv_event_get_user_data(e)]); }
+static void su_apri_wifi(lv_event_t *e) { (void)e; ui_wifi_apri(); }
+static void su_op_riq(lv_event_t *e) { if (S.collegato) riq_scegli((int)(intptr_t)lv_event_get_user_data(e)); }
+
+static int nome_uscita(const char *t)
+{
+	size_t n = strlen(t);
+	if (n > 40 || strpbrk(t, "\t\n|")) { ui_avviso("Al massimo 40 caratteri"); return 0; }
+	deck_comando("nome_uscita", op_usc_id, t);    /* vuoto: torna il nome del sistema */
+	return 1;
+}
+
+static void su_rinomina(lv_event_t *e)
+{
+	int i = (int)(intptr_t)lv_event_get_user_data(e);
+	if (i >= S.n_uscite) return;
+	snprintf(op_usc_id, sizeof op_usc_id, "%s", S.uscite[i].id);
+	tastiera(T("Nome dell'uscita"), S.uscite[i].nome, 0, nome_uscita);
+}
+
+static lv_obj_t *op_sezione(lv_obj_t *col, const char *t)
+{
+	lv_obj_t *l = etichetta(col, &f_s16, C_TXT3, t);
+	lv_obj_set_style_pad_top(l, 10, 0);
+	lv_obj_set_style_pad_left(l, 4, 0);
+	return l;
+}
+
+/* una scheda: icona, titolo, riga sotto; il controllo va a destra */
+static lv_obj_t *op_voce(lv_obj_t *col, int h, const char *ico, const char *tit, lv_obj_t **sub)
+{
+	lv_obj_t *c = scheda(col, PAG_W - 8, h);
+	lv_obj_set_style_pad_all(c, 18, 0);
+	lv_obj_t *i = etichetta(c, &i_28, C_TXT2, ico);
+	lv_obj_set_pos(i, 0, 2);
+	lv_obj_t *t = etichetta(c, &f_s20, C_TXT, tit);
+	lv_obj_set_pos(t, 44, 0);
+	*sub = riga1(c, &f_r14, C_TXT3, 400);
+	lv_obj_set_pos(*sub, 44, 28);
+	return c;
+}
+
 static void crea_opzioni(lv_obj_t *p)
 {
-	lv_obj_t *c = voce(p, 0, 92, ICO_ROUTER, "Percorso verso il server", &op_rete_l);
-	lv_obj_t *s = segmenti(c, 3, RETE_TXT, op_rete, su_rete, 420);
+	lv_obj_t *col = op_col = base(p), *c, *s, *sub;
+	lv_obj_set_size(col, PAG_W, PAG_H);
+	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(col, 10, 0);
+	lv_obj_set_style_pad_bottom(col, 24, 0);
+	scorrevole(col);
+	lv_obj_set_scroll_dir(col, LV_DIR_VER);
+
+	op_sezione(col, "Casa");
+	c = op_voce(col, 92, ICO_APPS, "Disposizione dei riquadri", &sub);
+	lv_label_set_text(sub, "In riga sotto al player, o in griglia accanto alla copertina");
+	s = segmenti(c, 3, DISP_TXT, op_disp, su_disp, 330);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
-	lv_obj_t *sub;
-	c = voce(p, 106, 92, ICO_TIMER, "Spegnimento automatico", &sub);
-	lv_label_set_text(sub, "");
+	c = op_voce(col, 150, ICO_TUNE, "Riquadri", &sub);
+	lv_label_set_text(sub, "Tocca per scegliere cosa mostra ognuno (anche tenendolo premuto in Casa)");
+	lv_obj_set_width(sub, PAG_W - 90);
+	lv_obj_t *r = base(c);
+	lv_obj_set_size(r, PAG_W - 44, 56);
+	lv_obj_set_pos(r, 0, 62);
+	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+	lv_obj_set_style_pad_column(r, 8, 0);
+	for (int i = 0; i < 6; i++) {
+		lv_obj_t *b = op_riq[i] = pulsante(r, 136, 52, 0xFFFFFF, 20, C_TXT, "");
+		op_riq_l[i] = lv_obj_get_child(b, 0);
+		lv_obj_set_width(op_riq_l[i], 120);
+		lv_label_set_long_mode(op_riq_l[i], LV_LABEL_LONG_DOT);
+		lv_obj_set_style_text_align(op_riq_l[i], LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_set_style_text_font(op_riq_l[i], &f_s16, 0);
+		lv_obj_add_event_cb(b, su_op_riq, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+	}
+
+	op_sezione(col, "Rete");
+	c = op_voce(col, 92, ICO_WIFI, "Wi-Fi", &op_wifi);
+	lv_obj_t *b = pulsante(c, 150, 48, 0xFFFFFF, 30, C_TXT, "Reti");
+	lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
+	lv_obj_add_event_cb(b, su_apri_wifi, LV_EVENT_CLICKED, NULL);
+	c = op_voce(col, 92, ICO_LAN, "Collegamento", &op_coll);
+	lv_obj_set_width(op_coll, PAG_W - 90);
+	c = op_voce(col, 92, ICO_ROUTER, "Percorso verso il server", &op_rete_l);
+	s = segmenti(c, 3, RETE_TXT, op_rete, su_rete, 420);
+	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
+
+	op_sezione(col, "Audio");
+	op_usc = op_voce(col, 92, ICO_SPEAKER, "Uscite audio", &sub);
+	lv_label_set_text(sub, "Tocca un'uscita per darle un nome");
+	op_usc_rig = base(op_usc);
+	lv_obj_set_size(op_usc_rig, PAG_W - 44, LV_SIZE_CONTENT);
+	lv_obj_set_pos(op_usc_rig, 0, 60);
+	lv_obj_set_flex_flow(op_usc_rig, LV_FLEX_FLOW_ROW_WRAP);
+	lv_obj_set_style_pad_column(op_usc_rig, 8, 0);
+	lv_obj_set_style_pad_row(op_usc_rig, 8, 0);
+
+	op_sezione(col, "Schermo");
+	c = op_voce(col, 92, ICO_TIMER, "Spegnimento automatico", &sub);
+	lv_label_set_text(sub, "Si riaccende al primo tocco.");
 	s = segmenti(c, 4, SPEGN_TXT, op_spegn, su_spegnimento, 420);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
-	c = voce(p, 212, 92, ICO_LAN, "Collegamento", &op_coll);
-	c = voce(p, 318, 92, ICO_INFO, "Deck", &op_info);
-	lv_obj_set_width(op_info, 480);
+	c = op_voce(col, 92, ICO_TRANSLATE, "Lingua", &sub);
+	lv_label_set_text(sub, "");
 	s = segmenti(c, 2, LINGUA_TXT, op_lingua, su_lingua, 280);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
-	c = voce(p, 424, 84, ICO_RESTART_ALT, "Riavvia il deck", &sub);
-	lv_label_set_text(sub, "");
-	lv_obj_t *b = pulsante(c, 170, 48, C_AMBRA, 40, C_AMBRA, "Riavvia");
+
+	op_sezione(col, "Deck");
+	c = op_voce(col, 92, ICO_INFO, "Deck", &op_info);
+	lv_obj_set_width(op_info, 560);
+	b = pulsante(c, 170, 48, C_AMBRA, 40, C_AMBRA, "Riavvia");
 	lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
 	lv_obj_add_event_cb(b, su_riavvia, LV_EVENT_CLICKED, NULL);
+}
+
+/* le uscite cambiano di rado: si rifanno solo quando cambia l'elenco */
+static void riempi_uscite_opz(void)
+{
+	char b[512] = "";
+	int n = 0;
+	for (int i = 0; i < S.n_uscite && i < 8; i++) n += snprintf(b + n, sizeof b - n > 0 ? sizeof b - n : 0, "%s|", S.uscite[i].nome);
+	if (!cambiata(op_usc_firma, sizeof op_usc_firma, b)) return;
+	lv_obj_clean(op_usc_rig);
+	for (int i = 0; i < S.n_uscite && i < 8; i++) {
+		lv_obj_t *p = pulsante(op_usc_rig, 200, 48, 0xFFFFFF, 20, C_TXT, "");
+		lv_obj_t *l = lv_obj_get_child(p, 0);
+		lv_obj_set_width(l, 180);
+		lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+		lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_set_style_text_font(l, &f_s16, 0);
+		testo_crudo(l, S.uscite[i].nome);
+		lv_obj_add_event_cb(p, su_rinomina, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+	}
+	lv_obj_update_layout(op_usc_rig);
+	lv_obj_set_height(op_usc, 60 + 18 * 2 + LV_MAX(0, lv_obj_get_height(op_usc_rig)));
+	premibili(op_usc);
 }
 
 /* ------------------------------------------------------------ struttura */
@@ -705,9 +828,11 @@ void ui_avviso(const char *t)
 }
 
 static void anim_scorri(void *o, int32_t v) { lv_obj_scroll_to_y(o, v, LV_ANIM_OFF); }
+void ui_opzioni_in_fondo(void) { ui_mostra_pagina(P_OPZIONI); lv_obj_scroll_to_y(op_col, LV_COORD_MAX, LV_ANIM_OFF); }
+
 void ui_prova_scorri(void)
 {
-	lv_obj_t *o = fin_box ? fin_corpo : pagina == P_SERVER ? sv_griglia : pagina == P_PC ? pc_griglia : pagina == P_APP ? ap_griglia : NULL;
+	lv_obj_t *o = fin_box ? fin_corpo : pagina == P_SERVER ? sv_griglia : pagina == P_PC ? pc_griglia : pagina == P_APP ? ap_griglia : pagina == P_OPZIONI ? op_col : NULL;
 	if (!o) return;
 	lv_anim_t a;
 	lv_anim_init(&a);
@@ -840,7 +965,20 @@ void ui_aggiorna(const stato_t *s)
 	for (int i = 0; i < 2; i++) abilita(op_lingua[i], pc);
 	for (int i = 0; i < 3; i++) abilita(op_rete[i], pc);
 	testo_fmt(op_rete_l, pc ? "Ora via %s" : "Si sceglie quando %s è acceso", pc ? S.rete : nome_pc());
-	if (pc) testo_fmt(op_coll, "%s via USB · %s", nome_pc(), S.ip_box);
-	else testo_fmt(op_coll, "In attesa di %s via USB", nome_pc());
+	if (pc) testo_fmt(op_coll, S.wifi ? "%s via Wi-Fi · %s" : "%s via USB · %s", nome_pc(), S.ip_box);
+	else testo(op_coll, "In cerca di un computer con deckd");
+	char w[96];
+	wifi_riassunto(w, sizeof w);
+	testo_crudo(op_wifi, w);
+	int d = casa_g == 3 ? 2 : casa_g == 2 ? 1 : 0;
+	if (S.casa_disp[0]) d = !strcmp(S.casa_disp, "2x3") ? 2 : !strcmp(S.casa_disp, "2x2") ? 1 : 0;
+	segna(op_disp, 3, d);
+	for (int i = 0; i < 6; i++) {
+		testo_crudo(op_riq_l[i], riq_nome(i, pc));
+		mostra(op_riq[i], i < n_tile());
+		abilita(op_riq[i], S.collegato);
+	}
+	for (int i = 0; i < 3; i++) abilita(op_disp[i], S.collegato);
+	riempi_uscite_opz();
 	testo_fmt(op_info, "Versione %s · Linux 6.1 su Allwinner F133 · LVGL 9.2", S.versione);
 }

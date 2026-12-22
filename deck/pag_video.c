@@ -115,8 +115,8 @@ int ui_video_vetri(lv_area_t *a, int max)
 {
 	int n = 0;
 	if (vid_scr || vid_solo || pagina != P_CASA) return 0;
-	lv_obj_t *l[] = { casa_tile[0], casa_tile[1], casa_tile[2], casa_tile[3], vo_box, gi_box };
-	for (int i = 0; i < 6 && n < max; i++)
+	lv_obj_t *l[] = { casa_tile[0], casa_tile[1], casa_tile[2], casa_tile[3], casa_tile[4], casa_tile[5], vo_box, gi_box };
+	for (int i = 0; i < 8 && n < max; i++)
 		if (l[i] && !lv_obj_has_flag(l[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_get_coords(l[i], &a[n++]);
 	return n;
 }

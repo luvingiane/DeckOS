@@ -29,7 +29,7 @@ import steam  # noqa: E402
 from casa import Casa, log  # noqa: E402
 
 DATI = Path(os.environ.get("CASA_DATI", "/data"))
-BASE = {"server": {"nome": "Proxmox", "ip": "", "nodo": "pve", "proxmenux_porta": 8008, "token": "", "avvisi": {}},
+BASE = {"server": {"nome": "Server", "ip": "", "nodo": "pve", "proxmenux_porta": 8008, "token": "", "avvisi": {}},
         "homebridge": {"url": "", "utente": "", "password": ""},
         "lavori": "", "steam": {"chiave": ""}, "dispositivi": {}, "wifi": [], "password": ""}
 PERMESSI = {"server": "Accendere e spegnere VM e container", "luci": "Comandare le luci", "altri": "Comandare gli altri computer",
@@ -148,12 +148,12 @@ class Hub(Casa):
                         self.ia_righe[id_] = v.pop("ia")
                     io_["stato"] = v
                     d["ultimo"] = int(time.time())
-                    d["fisso"] = {k: v.get(k, "") for k in ("so", "logo")}        # si vedono anche da spento
+                    d["fisso"] = {k: v.get(k, "") for k in ("so", "logo", "pannello")}   # si vedono anche da spento
                 elif m["t"] == "esito" and m["n"] in self.attese:
                     f = self.attese.pop(m["n"])
                     if not f.done():
                         f.set_result(m)
-                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi"):
+                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi", "box"):
                     self.tieni(self.richiesta(id_, m, w))
         except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
@@ -171,6 +171,18 @@ class Hub(Casa):
                 r["e"] = None if self.puo(da, "admin") else "Questo computer non può configurare l'hub"
                 if not r["e"]:
                     r["v"] = self.biglietto()
+            elif m["t"] == "box":      # chiave e impostazioni del box, uguali su ogni deckd
+                k = str(m.get("chiave", ""))
+                if not re.fullmatch(r"[0-9a-f]{64}", self.c.get("box_chiave", "")) and re.fullmatch(r"[0-9a-f]{64}", k):
+                    self.c["box_chiave"] = k
+                    self.salva()
+                    log("chiave del box da", self.c["dispositivi"][da]["nome"])
+                imp = m.get("imp")
+                if isinstance(imp, dict):
+                    b = self.c.setdefault("box", {})
+                    b.update({x: imp[x] for x in ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp") if x in imp})
+                    self.salva()
+                r["v"] = {"chiave": self.c.get("box_chiave", ""), "imp": self.c.get("box", {})}
             elif m["t"] == "wifi":     # le reti del box: chi lo ospita le legge e aggiunge quelle scelte sul deck
                 s = str(m.get("ssid", ""))[:32]
                 if m.get("az") in ("salva", "dimentica") and s:

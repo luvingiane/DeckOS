@@ -101,7 +101,7 @@ def ventole():
             giri = int(_leggi(f, "0") or 0)
             if giri > 0:
                 n = _leggi(str(f).replace("_input", "_label"))
-                r.append((n or f"Ventola {re.search(r'fan(\d+)', f.name)[1]}", giri))
+                r.append((n or "Ventola " + re.search(r"fan(\d+)", f.name)[1], giri))
     return r
 
 

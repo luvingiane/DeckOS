@@ -108,6 +108,7 @@ int main(int argc, char **argv)
 	if (!ricevuta) { fprintf(stderr, "nessuna istantanea completa\n"); return 1; }
 
 	lingua_imposta(getenv("LINGUA"));
+	ui_casa_disposizione(getenv("CASA"));
 	ui_crea();
 	ui_aggiorna(&S);
 	/* spettro finto, solo per vedere l'aspetto */
@@ -125,6 +126,9 @@ int main(int argc, char **argv)
 		snprintf(nome, sizeof nome, "%s%d-%s", pre, i, ui_nome_pagina(i));
 		salva(nome);
 	}
+	ui_opzioni_in_fondo();
+	snprintf(nome, sizeof nome, "%sx-opzioni-fondo", pre);
+	salva(nome);
 	/* finestra di gestione */
 	char fin[300];
 	snprintf(fin, sizeof fin, "%s.fin", file);

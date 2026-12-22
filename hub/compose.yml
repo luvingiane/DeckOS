@@ -15,5 +15,5 @@ services:
     ports:
       - "${HUB_IP:?indirizzo LAN o Tailscale dell'hub}:8770:8770"
       - "${HUB_IP}:8771:8771"
-    environment:
+    environment:          # dove i deckd installati dall'hub lo cercano
       - HUB_INDIRIZZI=${HUB_IP}
