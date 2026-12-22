@@ -282,8 +282,16 @@ void carica_prova(void)
 	R32(WDT_MODE) = 0x16aa0000;   /* torna a xfel: watchdog spento */
 }
 
+/* Sicura: un registro dell'RTC (resta dopo il reset del watchdog) segna "avvio in corso"; Linux lo azzera appena parte
+ * (box/init). Se all'avvio dopo e' ancora li', il tentativo e' fallito: dritti in FEL, dove deckd ricarica il box,
+ * invece di riprovare dalla SD all'infinito. (0x07090108 e' il segno FEL del BROM: non va toccato.) */
+#define SEGNO 0x0709010c
+#define IN_CORSO 0xCA5A1001
+
 void carica_main(uint32_t da)
 {
+	if (R32(SEGNO) == IN_CORSO) { R32(SEGNO) = 0; ((void (*)(void))FEL)(); }
+	R32(SEGNO) = IN_CORSO;
 	tabella();
 	TRACCIA[0] = 0xCA5A0001;
 	TRACCIA[1] = da;
@@ -302,5 +310,6 @@ void carica_main(uint32_t da)
 		}
 	}
 	TRACCIA[11] = 0xFE1;
+	R32(SEGNO) = 0;
 	((void (*)(void))FEL)();
 }

@@ -74,16 +74,18 @@ Altri box con lo stesso SoC e lo stesso pannello possono funzionare adattando `b
 
 Lo uso ogni giorno sulla scrivania, con questi limiti:
 
-- **Parte solo dal PC.** A ogni accensione il ROM entra in FEL (USB) e `deckd` carica in RAM OpenSBI, il kernel e il
-  device tree. L'avvio autonomo da microSD o flash è in lavorazione in `box/boot0`: i lettori di SD e SPI sono
-  verificati sul box, l'avvio completo non ancora.
-- **Per il FEL serve una microSD** con un'immagine che mandi il ROM in FEL (io uso un `sd_fel_switcher.bin` da 16 KiB
+- **Parte da solo dalla microSD**, in 6-8 secondi, con qualsiasi PC o con un semplice caricatore: `box/boot0` carica il
+  sistema da uno dei due slot sulla scheda (il più recente valido; l'altro fa da riserva). Se un avvio fallisce, quello
+  dopo va in FEL e `deckd` carica il sistema via USB come prima (un segno in un registro dell'RTC, che Linux cancella
+  appena parte). Il resto della scheda è una partizione FAT32 da 905 MB, non ancora usata. L'avvio dalla flash SPI non
+  è fatto.
+- **La prima installazione passa ancora dal FEL**, e per il FEL serve una microSD con un'immagine che mandi il ROM in FEL (io uso un `sd_fel_switcher.bin` da 16 KiB
   scritto a 8 KiB). Non ne conosco l'origine, quindi non è nel repo. Resetta il PHY USB, azzera il segnale FEL
   nell'RTC e salta all'ingresso FEL del ROM a `0x20`.
 - **Il Wi-Fi** fa ricerca, collegamento, DHCP e reti salvate, e il pannello ci passa quando manca il cavo USB (circa 8
   secondi per cambiare, meno di 10 per tornare al cavo). In Wi-Fi il box dimostra una chiave ricevuta dal cavo (sfida
-  HMAC-SHA256). Il video in PiP vuole ancora il cavo. Finché il box parte solo dal PC, il Wi-Fi tiene vivo un box acceso
-  ma non lo avvia.
+  HMAC-SHA256). Il video in PiP vuole ancora il cavo. Partendo dalla SD, il box trova da solo un `deckd`
+  in Wi-Fi anche senza PC accanto.
 - **OpenSBI** c'è solo come binario (`box/prebuilt/fw_jump.bin`, v1.9, BSD-2-Clause). Contiene una modifica che lo fa
   partire senza UART; quella patch è andata persa e va rifatta. Il file di piattaforma con l'accensione delle cache è
   `box/opensbi-sun20i-d1.c`.
@@ -151,6 +153,9 @@ di solito con una regola udev.
    `sudo dd if=sd_fel_switcher.bin of=/dev/sdX bs=1024 seek=8 conv=fsync`
 2. Metti la scheda nel box e collega il box al PC con un cavo USB dati.
 3. Accendilo. `deckd` vede il dispositivo FEL, carica il sistema e il pannello compare dopo circa 90 secondi.
+4. Rendilo autonomo: `strumenti/sd_aggiorna.py --boot0 --riavvia` scrive caricatore e sistema sulla scheda dal box
+   stesso (via cavo, controllati con MD5) e lo riavvia. Da lì parte dalla scheda in pochi secondi; dopo ogni
+   aggiornamento del sistema rilancia `strumenti/sd_aggiorna.py` (scrive lo slot più vecchio).
 
 ### 5. Parti facoltative
 

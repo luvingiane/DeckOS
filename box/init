@@ -7,6 +7,7 @@ mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts
 K=/dev/kmsg
 echo "INIT: avvio" > $K
+devmem 0x0709010c 32 0     # Linux e' partito: via il segno "avvio in corso" del boot0 (box/boot0/carica.c)
 
 # watchdog armato da deckd al caricamento.
 # Mai collegato dall'avvio: dopo 75 s reinizializzo la USB, dopo 180 s lascio scattare il watchdog (FEL, deckd ricarica).
@@ -23,13 +24,19 @@ riavvia_usb() {
 	i=0; while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
 	ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
 }
+# Con un'immagine valida sulla SD il box riparte da li', non in FEL: un riavvio non aiuterebbe, si aspetta un deckd
+da_sd=0
+i=0; while [ ! -e /dev/mmcblk0 ] && [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done   # la SD arriva dopo l'init
+[ "$(dd if=/dev/mmcblk0 bs=512 skip=2048 count=1 2>/dev/null | head -c 8)" = "CASAIMG1" ] && da_sd=1
+echo "INIT: immagine sulla SD: $da_sd" > $K
 (
 	senza=0; usb_rifatta=0; gia=0
 	while :; do
 		if collegato; then senza=0; usb_rifatta=0; gia=1; else senza=$((senza+3)); fi
 		if [ $gia = 0 ]; then
 			if [ $senza -ge 75 ] && [ $usb_rifatta = 0 ]; then usb_rifatta=1; riavvia_usb; fi
-			if [ $senza -ge 180 ]; then echo "INIT: mai collegato in 3 minuti, lascio scattare il watchdog" > $K; break; fi
+			if [ $senza -ge 180 ] && [ $da_sd = 0 ]; then echo "INIT: mai collegato in 3 minuti, lascio scattare il watchdog" > $K; break; fi
+			if [ $senza -ge 180 ]; then gia=1; senza=0; fi   # dalla SD: come se fosse gia' stato collegato (USB ogni 2 minuti)
 		elif [ $senza -ge 120 ]; then
 			senza=0; riavvia_usb
 		fi

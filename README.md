@@ -75,16 +75,18 @@ Other boxes with the same SoC and panel may work after changes to `box/sun20i-f1
 
 It runs every day on a desk, with these limits:
 
-- **It boots only from the PC.** Each power on, the boot ROM enters FEL (USB) and `deckd` uploads OpenSBI, the kernel
-  and the device tree into RAM. A standalone boot from microSD or flash is in progress in `box/boot0`: its SD and SPI
-  readers are verified on hardware, the full boot is not yet.
-- **FEL needs a microSD** with an image that sends the boot ROM to FEL (I use a 16 KiB `sd_fel_switcher.bin` written at
+- **It boots on its own from the microSD**, in 6-8 seconds, with any PC or just a charger: `box/boot0` loads the system
+  from one of two image slots on the card (the newest valid one; the other is the fallback). If a boot attempt fails,
+  the next one goes to FEL and `deckd` uploads the system over USB as before (a mark in an RTC register, cleared by
+  Linux once it starts). The rest of the card is a 905 MB FAT32 partition, not used yet. Booting from the SPI flash is
+  not done.
+- **The first install still goes through FEL**, and FEL needs a microSD (I use a 16 KiB `sd_fel_switcher.bin` written at
   8 KiB). Its origin is unknown, so it is not in this repo. It resets the USB PHY, clears the RTC FEL flag and jumps
   to the BROM FEL entry at `0x20`.
 - **Wi-Fi** covers scan, connect, DHCP and saved networks, and the panel falls back to it when the USB cable is gone
   (about 8 seconds to switch, back to the cable within 10). Over Wi-Fi the box proves a key it received over the cable
-  (HMAC-SHA256 challenge). The PiP video still needs the cable. Since the box only boots from the PC, Wi-Fi keeps a
-  running box alive but cannot start it.
+  (HMAC-SHA256 challenge). The PiP video still needs the cable. Booting from the SD, the box finds a `deckd` over
+  Wi-Fi by itself, with no PC next to it.
 - **OpenSBI** is provided as a binary (`box/prebuilt/fw_jump.bin`, v1.9, BSD-2-Clause). It contains a change that lets
   it start without a UART; that source patch was lost and has to be redone. The platform file with the cache setup is
   in `box/opensbi-sun20i-d1.c`.
@@ -152,6 +154,9 @@ through a udev rule.
    `sudo dd if=sd_fel_switcher.bin of=/dev/sdX bs=1024 seek=8 conv=fsync`
 2. Put the card in the box and connect the box to the PC with a data USB cable.
 3. Power it on. `deckd` sees the FEL device, uploads the system, and the panel appears after about 90 seconds.
+4. Make it standalone: `strumenti/sd_aggiorna.py --boot0 --riavvia` writes the loader and the system to the card from
+   the box itself (over the cable, checked with MD5) and reboots it. From then on it boots from the card in a few
+   seconds; run `strumenti/sd_aggiorna.py` again after every system update (it writes the older slot).
 
 ### 5. Optional parts
 
