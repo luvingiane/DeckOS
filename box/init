@@ -23,6 +23,7 @@ riavvia_usb() {
 	echo 4100000.usb > /sys/bus/platform/drivers/musb-sunxi/bind 2>/dev/null
 	i=0; while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
 	ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
+	pidof udhcpd >/dev/null || udhcpd /etc/udhcpd.conf   # se e' uscito con la scheda
 }
 # Con un'immagine valida sulla SD il box riparte da li', non in FEL: un riavvio non aiuterebbe, si aspetta un deckd
 da_sd=0
@@ -54,6 +55,12 @@ printf '\033[?25l' > /dev/tty0
 i=0
 while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
 ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
+# DHCP sul cavo: il PC prende 192.168.7.1 da solo (Windows senza amministratore); niente gateway ne' DNS, cosi' il PC
+# non manda altro traffico al box. Su Linux il profilo NM ha gia' l'indirizzo fisso e lo ignora.
+mkdir -p /var/lib/misc
+printf 'start 192.168.7.1\nend 192.168.7.1\ninterface usb0\nmax_leases 1\noption subnet 255.255.255.0\noption lease 86400\nlease_file /var/lib/misc/udhcpd.leases\n' > /etc/udhcpd.conf
+touch /var/lib/misc/udhcpd.leases
+udhcpd /etc/udhcpd.conf
 ifconfig lo 127.0.0.1 up
 echo "INIT: rete $(ifconfig usb0 | grep -o 'inet addr:[0-9.]*')" > $K
 

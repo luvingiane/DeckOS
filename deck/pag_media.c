@@ -62,6 +62,7 @@ static int posizione(void)
 	return p > S.durata ? S.durata : p;
 }
 
+static void su_zona_eroe(lv_event_t *e);    /* piu' sotto: Audio, o il pannello del gioco */
 /* ---- comandi */
 static void su_media(lv_event_t *e)
 {
@@ -460,7 +461,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 		lv_obj_set_size(z, 1024 - MARGINE, h);
 		lv_obj_set_pos(z, MARGINE, 0);
 		lv_obj_add_flag(z, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);
-		lv_obj_add_event_cb(z, su_nav, LV_EVENT_CLICKED, (void *)(intptr_t)P_AUDIO);
+		lv_obj_add_event_cb(z, su_zona_eroe, LV_EVENT_CLICKED, NULL);
 		lv_obj_move_to_index(z, 3);      /* dietro ai comandi, e alla zona del PiP */
 		return;
 	}
@@ -528,13 +529,27 @@ static void crea_casa(lv_obj_t *p)
 }
 
 /* ---- aggiornamento */
-static void tempo_gioco_testo(lv_obj_t *o)
+static void tempo_gioco_testo(lv_obj_t *o, int con_perf)
 {
 	int m = S.gioco_da ? LV_MAX(0, (int)((time(NULL) - S.gioco_da) / 60)) : 0;
 	char t[48] = "";
 	if (S.gioco_min) snprintf(t, sizeof t, T(" · %d ore in tutto"), (S.gioco_min + m) / 60);   /* i giochi non di Steam non hanno un totale */
 	if (m >= 60) testo_fmt(o, "Da %d h %d min%s", m / 60, m % 60, t);
 	else testo_fmt(o, "Da %d min%s", m, t);
+	if (con_perf && S.gioco_perf[0]) {         /* e le prestazioni: il pannello intero si apre toccando */
+		char b[200];
+		snprintf(b, sizeof b, "%s  ·  %s", lv_label_get_text(o), S.gioco_perf);
+		testo_crudo(o, b);
+	}
+}
+
+/* il pannello del gioco (deckd: finestra "gioco:"): prestazioni, temperature, fotogrammi */
+static void apri_pannello_gioco(void) { ui_finestra_apri("gioco:in_corso", S.gioco); }
+static void su_zona_eroe(lv_event_t *e)
+{
+	(void)e;
+	if (S.gioco[0] && !S.titolo[0] && !S.in_riproduzione) apri_pannello_gioco();   /* il pannello mostra il gioco */
+	else ui_mostra_pagina(P_AUDIO);
 }
 
 /* Casa a griglia, a riposo: ora e data al centro della zona libera, o in basso a sinistra sul margine dei riquadri */
@@ -584,7 +599,7 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 			lv_obj_set_height(E->tit, LV_MIN(d.y, righe * rh));
 			lv_label_set_text(E->tit, tt);
 		}
-		if (g) tempo_gioco_testo(E->artista);
+		if (g) tempo_gioco_testo(E->artista, 1);
 		else testo_fmt(E->artista, S.artista[0] && S.album[0] ? "%s — %s" : "%s%s", S.artista, S.album);
 		testo(E->play, S.in_riproduzione ? ICO_PAUSE : ICO_PLAY_ARROW);
 	}

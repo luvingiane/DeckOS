@@ -18,6 +18,7 @@ import re
 import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -31,6 +32,8 @@ import collegamento
 import ia
 import limiti
 import steam
+import app_web
+import prestazioni
 import video
 import pc
 # su una macchina senza schermo collegato (un Raspberry, un server) queste librerie possono mancare: resta il resto,
@@ -146,6 +149,17 @@ def nome_sistema(d):
     return re.sub(r"\s{2,}", " ", d).strip()
 
 
+def funzioni_processo(nome):
+    """Gira un programma con quel nome? (psutil se c'e', se no /proc su Linux)."""
+    nome = nome.lower()
+    try:
+        import psutil
+        return any((p.info["name"] or "").lower() == nome for p in psutil.process_iter(["name"]))
+    except ImportError:
+        return any(Path(f"/proc/{p}/comm").read_text().strip().lower() == nome[:15]
+                   for p in os.listdir("/proc") if p.isdigit() and Path(f"/proc/{p}/comm").exists())
+
+
 def pulisci(v):
     # NFKC: le lettere "decorative" (𝓣𝓱𝓮, 𝐁𝐨𝐥𝐝, ｆｕｌｌ) tornano lettere normali, che i font del box hanno
     return unicodedata.normalize("NFKC", str(v)).translate(VIRGOLETTE).replace("\t", " ").replace("\n", " ").replace("\r", " ")
@@ -204,6 +218,8 @@ class Deck(Casa):
                     except Exception as e:
                         log("AirPlay non leggibile sul bus", "di sistema" if sistema else "di sessione", repr(e))
         self.gta = gta.Gioco(self.c, log) if WIN and gta else None
+        # app web ("secondo schermo" come leonidual): pagine del PC mostrate 1:1 sul box, su Linux e Windows
+        self.app_web = app_web.App(lambda: self.c.get("app_web", []) + ([gta.APP_WEB] if self.gta else []), DATI, log)
         self.remoto = None         # id del computer la cui sessione AirPlay e' nel pannello, se in locale tace
         self.lettore_scelto = ""   # scelto a mano dalla lista del box: "loc:<bus>" o "pc:<id>"
         self.macchina, self.registri, self.ia_mandata = (win.Macchina() if WIN else pc.Macchina()), ia.Registri(), 0
@@ -476,7 +492,10 @@ class Deck(Casa):
                           avanti=0, indietro=0, video=0)
         # se non suona niente ma si gioca, il pannello di Casa e lo sfondo sono del gioco
         if (SCHERMO or WIN) and time.monotonic() - self.gioco_letto > 5:
-            self.gioco, self.gioco_letto = (self.gta.gioco() if self.gta else None) if WIN else funzioni.gioco_in_corso(), time.monotonic()
+            self.gioco, self.gioco_letto = ((self.gta.gioco() if self.gta else None) or win.gioco_steam()) if WIN else funzioni.gioco_in_corso(), time.monotonic()
+            # il pannello del gioco: le misure e la riga di sintesi del riquadro (Linux e Windows)
+            self.gioco_misure = prestazioni.misure(self.macchina, self.fps_gioco()) if self.gioco else None
+            self.s["gioco_perf"] = prestazioni.sintesi(self.gioco_misure) if self.gioco_misure else ""
         g = self.gioco or {}
         self.s.update(gioco=g.get("nome", ""), gioco_id=g.get("id", ""), gioco_da=g.get("da", 0), gioco_min=g.get("minuti", 0),
                       gioco_amici=steam.elenco((self.casa_hub() or {}).get("amici", {}).get(g.get("id"), [])))
@@ -615,8 +634,19 @@ class Deck(Casa):
                 env[k] = v
         return env
 
+    def voci_app_web(self):
+        """Le app web per la pagina App del box ("web:<id>"); con "processo", solo mentre quel programma gira."""
+        voci = []
+        for a in self.app_web.elenco():
+            if a.get("processo") and not funzioni_processo(a["processo"]):
+                continue
+            voci.append({"id": "web:" + a["id"], "nome": a.get("nome") or a["id"], "logo": "", "attiva": 1})
+        return voci
+
     def comando(self, az, id_, val):
         """Esegue un comando del box. Torna None, oppure il testo da mostrare se non e' riuscito."""
+        if az == "app_tocco":                  # 30 al secondo mentre si trascina: niente log, subito al browser
+            return self.app_web.tocco(id_, val)
         log("comando", az, id_, val)
         if WIN and az in ("volume", "muto"):
             try:
@@ -782,9 +812,28 @@ class Deck(Casa):
         return self.scarica_img(f"l{lato}" + immagini.chiave("", url.encode()), url, lambda d: immagini.marchio(d, lato))
 
     # ---------------------------------------------------------------- finestre di dettaglio
+    def fps_gioco(self):
+        """Fotogrammi al secondo del gioco, se qualcuno li da' (0 se no): la mod leonidual per GTA, MangoHud su Linux."""
+        if WIN:
+            return int((self.gta.j or {}).get("fps") or 0) if self.gta and self.gta.collegata() else 0
+        return prestazioni.fps_mangohud()
+
     def finestra(self, chiave):
         """Contenuto della finestra aperta sul box: tuple DET, DT, DM, DR, DS, DI, DN, DB (vedi deck/pag_finestra.c)."""
         cosa, _, resto = chiave.partition(":")
+        if cosa == "gioco":                    # il pannello del gioco in corso (Linux e Windows)
+            g = self.gioco
+            if not g:
+                return [("DET", chiave, "Gioco", "", "", "Nessun gioco in corso", "94a3b8")]
+            m = prestazioni.misure(self.macchina, self.fps_gioco())
+            ore = int(time.time() - g.get("da", time.time())) // 60
+            r = [("DET", chiave, g["nome"], "", "", "In gioco", "34d399"), *prestazioni.righe(m), ("DT", "Partita"),
+                 ("DR", "Da quanto", f"{ore // 60} h {ore % 60} min" if ore >= 60 else f"{ore} min")]
+            if g.get("minuti"):
+                r.append(("DR", "In tutto", f"{g['minuti'] // 60} ore"))
+            if self.s.get("gioco_amici"):
+                r.append(("DR", "Amici nel gioco", self.s["gioco_amici"]))
+            return r
         if cosa == "guest":
             g = next((g for g in self.guest if f"{g['tipo']}:{g['id']}" == resto), {})
             return [(*x, self.marchio(g)) if x[0] == "DET" else x for x in self.finestra_guest(resto)]
@@ -1019,7 +1068,7 @@ class Deck(Casa):
             app = ",".join(f"{pulisci(a['nome']).replace(',', ' ')}|{self.logo(a['url'])}|{a['agg']}" for a in g["app"])
             righe.append(f"G\t{g['id']}\t{pulisci(g['nome'])}\t{g['tipo']}\t{g['stato']}\t{g['ip']}\t{g['cpu']}\t{g['ncpu']}"
                          f"\t{g['mem']}\t{g['maxmem']}\t{g['disco']}\t{g['uptime']}\t{pulisci(g['tag'])}\t{app}\t{self.marchio(g, 28)}\t{self.marchio(g)}")
-        righe += [f"A\t{a['id']}\t{pulisci(a['nome'])}\t{a['logo']}\t{a['attiva']}" for a in self.app]
+        righe += [f"A\t{a['id']}\t{pulisci(a['nome'])}\t{a['logo']}\t{a['attiva']}" for a in self.app + self.voci_app_web()]
         righe += v_righe
         c = self.casa_hub()
         if c:
@@ -1459,17 +1508,29 @@ class Deck(Casa):
         if not w.get_extra_info("peername")[0].startswith(("192.168.7.", "127.0.0.1")):
             w.close()
             return
-        await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log)
+        try:
+            riga = (await asyncio.wait_for(r.readline(), 5)).decode(errors="replace").strip()
+        except (asyncio.TimeoutError, OSError):
+            w.close()
+            return
+        if riga.startswith("web:"):            # un'app web (app_web.py): Linux e Windows, senza KWin ne' PipeWire
+            await self.app_web.servi(riga.partition("\t")[0][4:], r, w, log)
+            return
+        if not SCHERMO:
+            w.write(struct.pack("<I", 0))
+            return
+        await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log, riga)
 
     async def avvia(self):
-        comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60)]
+        comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60), self.ciclo(self.app_web.pulisci, 30)]
         if WIN:
             self.volume_win.leggi()
         if not SCHERMO:   # niente desktop: il pannello si', con cio' che arriva dall'hub; solo da rete, con la sfida
             porta = self.c.get("porta_box", PORTA)
             srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
+            vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)   # le app web anche qui (Windows)
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
-            await asyncio.gather(*comuni, srv.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
+            await asyncio.gather(*comuni, srv.serve_forever(), vid.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
                                  self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3)] if WIN else []))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")

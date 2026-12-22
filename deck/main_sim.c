@@ -165,7 +165,7 @@ int main(int argc, char **argv)
 	snprintf(nome, sizeof nome, "%sx-in-arrivo", pre);
 	salva(nome);
 	S.arr_id[0] = 0;
-	if (getenv("GIOCO")) { S.titolo[0] = 0; S.in_riproduzione = 0; S.voce = S.n_pers = 0; snprintf(S.gioco, sizeof S.gioco, "%s", getenv("GIOCO")); S.gioco_da = time(NULL) - 4980; S.gioco_min = 5466;
+	if (getenv("GIOCO")) { S.titolo[0] = 0; S.in_riproduzione = 0; S.voce = S.n_pers = 0; snprintf(S.gioco, sizeof S.gioco, "%s", getenv("GIOCO")); snprintf(S.gioco_perf, sizeof S.gioco_perf, "CPU 45%% 61 °C · GPU 80%% 67 °C · 60 fps"); S.gioco_da = time(NULL) - 4980; S.gioco_min = 5466;
 		ui_mostra_pagina(0); ui_aggiorna(&S); snprintf(nome, sizeof nome, "%sx-gioco", pre); salva(nome);
 		snprintf(S.titolo, sizeof S.titolo, "Brano di prova"); snprintf(S.artista, sizeof S.artista, "Artista"); S.in_riproduzione = 1; S.voce = 1; S.voce_da = time(NULL) - 300; S.n_pers = 3;
 		ui_aggiorna(&S); snprintf(nome, sizeof nome, "%sx-gioco-musica", pre); salva(nome); S.voce = S.n_pers = 0; }

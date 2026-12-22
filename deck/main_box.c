@@ -357,7 +357,7 @@ static void video(void)
 		if (vletti >= 4) {
 			memcpy(&serve, vbuf, 4);
 			if (in_dissolvenza && (!serve || serve > VIDEO_MAX)) return;
-			if (!serve || serve > VIDEO_MAX) { video_via(); ui_video_chiudi(); return; }       /* chiusa o ridotta: si torna al deck */
+			if (!serve || serve > VIDEO_MAX) { video_via(); ui_video_chiudi(); ui_app_chiudi(); return; }       /* chiusa o ridotta: si torna al deck */
 			serve += 4;
 		}
 		if (vletti == serve) {
@@ -576,6 +576,7 @@ static void comando_debug(void)
 		else if (!strncmp(b, "solo", 4)) ui_video_prova_solo();
 		else if (sscanf(b, "video %63s", k) == 1) { if (k[0] == '{') ui_video_apri(k); else ui_video_chiudi(); }
 		else if (sscanf(b, "apri %63s", k) == 1) ui_finestra_apri(k, "");
+		else if (sscanf(b, "app %63s", k) == 1) ui_app_apri(k);            /* "app web:leonidual" */
 		else if (!strncmp(b, "rete wifi", 9)) { forza_wifi = 1; scollega(); }   /* prova del WiFi col cavo attaccato */
 		else if (!strncmp(b, "rete cavo", 9)) { forza_wifi = 0; scollega(); }
 	}

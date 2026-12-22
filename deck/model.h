@@ -44,6 +44,7 @@ typedef struct {
 	char pip[48];               /* finestra PiP aperta sul PC */
 	int pip_si;                 /* cio' che suona e' un video che si puo' mettere in PiP */
 	char gioco[80], gioco_id[16], gioco_amici[96]; long gioco_da; int gioco_min;   /* gioco Steam in corso */
+	char gioco_perf[96];        /* "CPU 45% 61 °C · GPU 80% 67 °C · 60 fps" (deckd/prestazioni.py) */
 	char vetro[24];             /* v+chiave: vetro della dock, t+chiave: fascia dei riquadri di Casa */
 	char casa[6][96];           /* cosa mostrano i riquadri di Casa (4, o 6 in griglia 2x3) */
 	char casa_disp[8];          /* disposizione di Casa: "riga", "2x2", "2x3" */
@@ -124,6 +125,8 @@ void ui_minuto(void);           /* l'orologio locale è cambiato */
 void ui_mostra_pagina(int n);
 void ui_video_apri(const char *chi);         /* id della finestra del PC */
 void ui_video_chiudi(void);
+void ui_app_apri(const char *chi);          /* "web:<id>": un'app web del PC accanto alla dock (deckd/app_web.py) */
+void ui_app_chiudi(void);
 void ui_video_solo(int si);                   /* PiP senza comandi: restano il video e la dock */
 int ui_video_dissolvi(void);                 /* i comandi stanno comparendo (1) o sparendo (-1) al prossimo disegno; poi torna 0 */
 void ui_video_prova_solo(void);              /* come un tocco sul video */

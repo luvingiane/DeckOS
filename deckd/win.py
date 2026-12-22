@@ -10,6 +10,7 @@ Dipendenze (nel venv del progetto): psutil, pycaw, winsdk. Se mancano, quella pa
 import asyncio
 import ctypes
 import os
+import re
 import platform
 import socket
 import subprocess
@@ -220,6 +221,38 @@ pc.dischi = _dischi          # pc.finestra() chiama le funzioni del modulo: qui 
 def _sistema():
     return {"so": f"Windows {platform.release()}", "kernel": platform.version(), "arch": platform.machine(), "logo": "microsoft-windows",
             "nome": socket.gethostname(), "core": os.cpu_count() or 1}
+
+
+def gioco_steam():
+    """Il gioco Steam in corso su Windows, nel formato di funzioni.gioco_in_corso(), o None: un processo che gira da una
+    cartella steamapps/common/<gioco> di una libreria di Steam (la cartella di Steam e' nel registro dell'utente)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            base = Path(winreg.QueryValueEx(k, "SteamPath")[0])
+    except OSError:
+        return None
+    librerie = [base]
+    try:
+        librerie += [Path(p.replace("\\\\", "\\")) for p in re.findall(r'"path"\s+"([^"]+)"', (base / "steamapps/libraryfolders.vdf").read_text(errors="replace"))]
+    except OSError:
+        pass
+    cartelle = {}
+    for lib in librerie:
+        for m in lib.glob("steamapps/appmanifest_*.acf"):
+            try:
+                t = m.read_text(errors="replace")
+                d = re.search(r'"installdir"\s+"([^"]+)"', t).group(1)
+                cartelle[str(lib / "steamapps/common" / d).lower()] = (re.search(r'"appid"\s+"(\d+)"', t).group(1),
+                                                                       re.search(r'"name"\s+"([^"]*)"', t).group(1))
+            except (OSError, AttributeError):
+                continue
+    for p in psutil.process_iter(["pid", "exe", "create_time"]):
+        exe = (p.info["exe"] or "").lower()
+        for c, (i, nome) in cartelle.items():
+            if exe.startswith(c + "\\") and "steamwebhelper" not in exe and "redist" not in exe:
+                return {"id": i, "nome": nome, "da": int(p.info["create_time"]), "minuti": 0, "immagine": "", "pid": p.info["pid"]}
+    return None
 
 
 class Macchina(pc.Macchina):

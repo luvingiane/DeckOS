@@ -3,12 +3,62 @@
  * Il PiP e' sempre da bordo a bordo, anche sotto alla dock (di vetro): un tocco fuori dai comandi toglie tutto, dock
  * compresa, un altro lo riporta; il video non si sposta mai.
  * Le altre finestre ("Guarda sul deck") vanno a tutto schermo, e un tocco torna al deck. */
-static lv_obj_t *vid_scr, *vid_prima, *vid_solo;
+static lv_obj_t *vid_scr, *vid_prima, *vid_solo, *vid_app;
 static char vid_chi[48];
+
+/* App web (deckd/app_web.py): una pagina del PC, uguale 1:1, accanto alla dock (che resta: tocco = esci).
+ * I fotogrammi arrivano sul canale video ("web:<id>", misura 2); i tocchi tornano alla pagina con "app_tocco". */
+#define APP_X 96
+#define APP_Y 4
+#define APP_W 928
+#define APP_H 592
+static char app_chi[48];
+static uint32_t app_mosso;
+
+static void su_app_tocco(lv_event_t *e)
+{
+	lv_event_code_t c = lv_event_get_code(e);
+	lv_point_t p;
+	lv_indev_get_point(lv_indev_active(), &p);
+	int f = c == LV_EVENT_PRESSED ? 0 : c == LV_EVENT_PRESSING ? 1 : 2;
+	if (f == 1 && lv_tick_elaps(app_mosso) < 33) return;          /* il trascinamento a 30 al secondo basta */
+	app_mosso = lv_tick_get();
+	char v[32];
+	snprintf(v, sizeof v, "%d,%d,%d", (int)p.x - APP_X, (int)p.y - APP_Y, f);
+	deck_comando("app_tocco", app_chi + 4, v);
+}
+
+void ui_app_chiudi(void)
+{
+	if (!vid_app) return;
+	lv_obj_delete(vid_app);
+	vid_app = NULL;
+	app_chi[0] = 0;
+}
+
+void ui_app_apri(const char *chi)
+{
+	ui_app_chiudi();
+	ui_video_chiudi();
+	deck_sveglia();
+	snprintf(app_chi, sizeof app_chi, "%s", chi);
+	vid_app = base(lv_screen_active());          /* nero = trasparente: sotto c'e' la pagina dell'app */
+	lv_obj_set_pos(vid_app, APP_X, 0);
+	lv_obj_set_size(vid_app, 1024 - APP_X, 600);
+	lv_obj_set_style_bg_color(vid_app, C(0), 0);
+	lv_obj_set_style_bg_opa(vid_app, LV_OPA_COVER, 0);
+	lv_obj_add_flag(vid_app, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);
+	lv_obj_remove_flag(vid_app, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+	lv_obj_add_event_cb(vid_app, su_app_tocco, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(vid_app, su_app_tocco, LV_EVENT_PRESSING, NULL);
+	lv_obj_add_event_cb(vid_app, su_app_tocco, LV_EVENT_RELEASED, NULL);
+	lv_obj_move_foreground(vid_app);
+	lv_obj_move_foreground(dock_box);
+}
 
 static int vid_sotto(void)
 {
-	return !vid_scr && S.collegato && S.pip[0] && (pagina == P_CASA || pagina == P_AUDIO) && !fin_aperta();
+	return !vid_scr && !vid_app && S.collegato && S.pip[0] && (pagina == P_CASA || pagina == P_AUDIO) && !fin_aperta();
 }
 
 static int vid_dissolvi;
@@ -30,10 +80,11 @@ void ui_video_solo(int si)
 }
 
 void ui_video_prova_solo(void) { if (vid_solo) vid_fuori_solo(NULL); else su_pip(NULL); }
-int ui_video_veglia(void) { return vid_scr || vid_solo; }
+int ui_video_veglia(void) { return vid_scr || vid_solo || vid_app; }
 
 const char *ui_video_chi(int *pieno)
 {
+	if (vid_app) { *pieno = 2; return app_chi; }
 	*pieno = vid_scr != NULL;
 	return vid_scr ? vid_chi : vid_sotto() ? S.pip : "";
 }
@@ -46,7 +97,8 @@ void ui_video_posto(int *r)
 		lv_obj_t *o = lv_obj_get_child(lv_layer_top(), i);
 		if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_height(o) > 120) { memset(r, 0, 4 * sizeof *r); return; }
 	}
-	if (vid_scr) { r[0] = 0; r[1] = 12; r[2] = 1024; r[3] = 576; }
+	if (vid_app) { r[0] = APP_X; r[1] = APP_Y; r[2] = APP_W; r[3] = APP_H; }
+	else if (vid_scr) { r[0] = 0; r[1] = 12; r[2] = 1024; r[3] = 576; }
 	else { r[0] = 0; r[1] = 0; r[2] = 1024; r[3] = 600; }      /* PiP: tutto lo schermo, con e senza comandi, cosi' non si sposta */
 }
 
@@ -93,6 +145,7 @@ void ui_video_velo(uint32_t *schermo, const lv_area_t *a)
 			uint32_t c = p[x] & 0xffffff, R = c >> 16, G = c >> 8 & 255, B = c & 255;
 			uint32_t m = R > G ? R : G, o = vid_scr ? 0 : 255 - (vx[x] * k >> 8);
 			if (vid_solo) o = 0;
+			if (vid_app) o = x < APP_X ? 255 : 0;
 			if (B > m) m = B;
 			p[x] = c | (m > o ? m : o) << 24;
 		}
@@ -115,7 +168,7 @@ static int video_sotto(void) { return vid_sotto(); }
 int ui_video_vetri(lv_area_t *a, int max)
 {
 	int n = 0;
-	if (vid_scr || vid_solo) return 0;
+	if (vid_scr || vid_solo || vid_app) return 0;
 	if (!lv_obj_has_flag(dock_box, LV_OBJ_FLAG_HIDDEN) && n < max) lv_obj_get_coords(dock_box, &a[n++]);
 	if (pagina != P_CASA) return n;
 	lv_obj_t *l[] = { casa_tile[0], casa_tile[1], casa_tile[2], casa_tile[3], casa_tile[4], casa_tile[5], vo_box, gi_box };

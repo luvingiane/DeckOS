@@ -10,4 +10,7 @@ Stesso protocollo e stesso hub del deckd Linux; sul PC cambiano solo i moduli ch
 - Avvio: `strumenti\deckd-win.ps1` (una volta); `-Installa` registra l'attività dell'utente all'accesso, `-Rimuovi` la toglie.
 - Configurazione, identità e log: `<home>\.config\carplay-deck-win\` (mai su C:). `CASADECK_HOME` la sposta.
 - Il primo collegamento all'hub resta «in attesa»: va approvato dalla pagina dell'hub.
-- Non ancora: Discord (il plugin usa un socket Unix), giochi Steam, FEL/USB, finestre e PiP.
+- App web 1:1 (`docs/app-web.md`): leonidual compare nella pagina App del box mentre gira il gioco; serve Edge (c'e' sempre) o Chrome.
+- Pannello del gioco (`deckd/prestazioni.py`): giochi Steam riconosciuti dal registro dell'utente; fotogrammi da leonidual.
+- Il box prende 192.168.7.1 per il PC via DHCP sulla scheda NCM: nessun IP da impostare.
+- Non ancora: Discord (il plugin usa un socket Unix), finestre e PiP del desktop.

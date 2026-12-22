@@ -42,12 +42,14 @@ def ferma(processi):
             x.terminate()
 
 
-async def servi(r, w, permessa, ambiente, misura_di, log=print):
-    """Una connessione = una finestra. Lunghezza 0 = finestra chiusa o ridotta."""
+async def servi(r, w, permessa, ambiente, misura_di, log=print, riga=None):
+    """Una connessione = una finestra. Lunghezza 0 = finestra chiusa o ridotta. riga: la prima riga, se gia' letta."""
     P, compiti = asyncio.subprocess, []
     proc = []
     try:
-        wid, _, pieno = (await asyncio.wait_for(r.readline(), 5)).decode(errors="replace").strip().partition("\t")
+        if riga is None:
+            riga = (await asyncio.wait_for(r.readline(), 5)).decode(errors="replace").strip()
+        wid, _, pieno = riga.partition("\t")
         pieno, misura = pieno == "1", PIENO if pieno == "1" else PLAYER
         if not re.fullmatch(r"\{[0-9a-f-]{36}\}", wid) or not permessa(wid) or not cattura_presente():
             w.write(struct.pack("<I", 0))

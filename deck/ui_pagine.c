@@ -322,6 +322,7 @@ static void tocca_app(int i, int lungo)
 {
 	if (i < 0 || i >= S.n_app) return;
 	app_t *a = &S.app[i];
+	if (!strncmp(a->id, "web:", 4)) { ui_app_apri(a->id); return; }     /* app web: la pagina del PC qui */
 	if (!a->attiva && !lungo) { deck_comando("app_avvia", a->id, "1"); return; }
 	char k[80];
 	snprintf(k, sizeof k, "app:%s", a->id);

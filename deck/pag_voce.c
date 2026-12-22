@@ -127,12 +127,16 @@ static void riempi_voce(void)
 
 /* ---- gioco e musica insieme: la musica tiene il pannello grande, il gioco ha una scheda.
  * A destra; a sinistra se a destra c'e' la chiamata. I riquadri coperti si nascondono. */
-static lv_obj_t *gi_box, *gi_tempo;
+static lv_obj_t *gi_box, *gi_tempo, *gi_perf;
+
+static void apri_pannello_gioco(void);   /* pag_media.c */
+static void su_gi_box(lv_event_t *e) { (void)e; apri_pannello_gioco(); }
 
 static void tempo_gioco(void)
 {
 	if (!gi_box) return;
-	tempo_gioco_testo(gi_tempo);
+	tempo_gioco_testo(gi_tempo, 0);
+	if (gi_perf) testo_crudo(gi_perf, S.gioco_perf);
 }
 
 static void disponi_casa(int pc)
@@ -144,7 +148,7 @@ static void disponi_casa(int pc)
 	if (!cambiata(firma, sizeof firma, b)) { tempo_gioco(); return; }
 	for (int i = 0; i < n_tile(); i++) mostra(casa_tile[i], i < 2 ? !(g && S.voce) : i < 4 ? !(g || S.voce) : 1);
 	if (gi_box) lv_obj_delete(gi_box);
-	gi_box = NULL;
+	gi_box = gi_perf = NULL;
 	if (!g) return;
 	int x, y, w, h;
 	pos_coppia(S.voce ? 0 : 1, &x, &y, &w, &h);
@@ -161,8 +165,12 @@ static void disponi_casa(int pc)
 	l = riga1(gi_box, &f_s26, C_TXT, 396);
 	lv_label_set_text(l, S.gioco);
 	lv_obj_set_pos(l, 0, 52);
+	lv_obj_add_flag(gi_box, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(gi_box, su_gi_box, LV_EVENT_CLICKED, NULL);
 	gi_tempo = riga1(gi_box, &f_r16, C_TXT2, 396);
-	lv_obj_set_pos(gi_tempo, 0, 88);
+	lv_obj_set_pos(gi_tempo, 0, 84);
+	gi_perf = riga1(gi_box, &f_r14, C_TXT2, 396);            /* le prestazioni: toccando, il pannello intero */
+	lv_obj_set_pos(gi_perf, 0, 106);
 	static const char *T[2] = { "Vai al gioco", "Chiudi" };
 	for (int i = 0; i < 2; i++) {
 		lv_obj_t *p = pulsante(gi_box, i ? 140 : 244, 54, i ? C_KO : 0xFFFFFF, i ? 40 : 30, i ? C_KO : C_TXT, T[i]);

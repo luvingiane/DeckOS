@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pc
+import prestazioni
 
 try:
     import psutil
@@ -23,6 +24,8 @@ except ImportError:
     psutil = None
 
 NOME = "GTA VI"
+# la pagina di leonidual (branch casa-deck) come app web del box, 1:1 (app_web.py); "?box" toglie la scheda Nero
+APP_WEB = {"id": "leonidual", "nome": "GTA VI · leonidual", "url": "http://127.0.0.1:8780/?box", "processo": "vodka.exe"}
 PROCESSO = "vodka.exe"
 LANCIATORE = r"C:\Recomp Library\vodka\vodka-launcher.exe"
 # (nome nella mod, testo, icona)
@@ -201,17 +204,8 @@ class Gioco:
         r = [("DET", chiave, NOME, "", "", stato, colore)]
         if not p:
             return r + [("DT", "Gioco"), ("DV", "app_fn", voce("avvia"), "Avvia GTA VI", -1, 1, "play_arrow")]
-        s = macchina.ultimo or macchina.stato()
-        g = pc.gpu()
-        r += [("DT", "Prestazioni")]
-        fps = int(j.get("fps") or 0)
-        if mod and fps:
-            r.append(("DM", "Fotogrammi", f"{fps} fps", min(100, round(fps * 100 / 120))))
-        r += [("DM", "Processore", f"{s['cpu']}%", s["cpu"]), ("DM", "Memoria", f"{pc.quanto(s['mem'])} di {pc.quanto(s['maxmem'])}", round(100 * s["mem"] / s["maxmem"]))]
-        if g:
-            r += [("DM", g["nome"], f"{g['uso']}%", g["uso"]),
-                  ("DM", "Memoria video", f"{pc.quanto(g['mem'])} di {pc.quanto(g['maxmem'])}", round(100 * g["mem"] / max(1, g["maxmem"]))),
-                  ("DM", "Temperatura video", f"{g['temp']} °C" + (f" · {g['watt']} W" if g["watt"] >= 0 else ""), g["temp"])]
+        fps = int(j.get("fps") or 0) if mod else 0
+        r += [x for x in prestazioni.righe(prestazioni.misure(macchina, fps)) if x[0] != "DN"]   # lo stesso pannello di ogni gioco
         if not mod:
             r += [("DN", "Per interruttori, armi e azioni serve la mod leonidual nel gioco: sembra non essere attiva.")]
         else:

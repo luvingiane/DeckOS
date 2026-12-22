@@ -192,6 +192,7 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "gioco")) copia(N->gioco, sizeof N->gioco, v);
 		else if (!strcmp(k, "gioco_id")) copia(N->gioco_id, sizeof N->gioco_id, v);
 		else if (!strcmp(k, "gioco_amici")) copia(N->gioco_amici, sizeof N->gioco_amici, v);
+		else if (!strcmp(k, "gioco_perf")) copia(N->gioco_perf, sizeof N->gioco_perf, v);
 		else if (!strcmp(k, "gioco_da")) N->gioco_da = atol(v);
 		else if (!strcmp(k, "gioco_min")) N->gioco_min = atoi(v);
 		else if (!strcmp(k, "pos")) N->pos = atoi(v);

@@ -573,6 +573,7 @@ void ui_mostra_pagina(int n)
 	int prima = pagina;
 	ui_video_solo(0);
 	pagina = n;
+	ui_app_chiudi();          /* la dock fa uscire da un'app web */
 	aggiorna_nav();
 	sfondo_pagina();
 	if (n != prima) entra(pag[n], 12, 160);
