@@ -142,7 +142,7 @@ def pulisci(v):
     return unicodedata.normalize("NFKC", str(v)).translate(VIRGOLETTE).replace("\t", " ").replace("\n", " ").replace("\r", " ")
 
 
-VIRGOLETTE = str.maketrans("❛❜❝❞❮❯", "‘’“”‹›")   # virgolette ornamentali: quelle normali i font le hanno
+VIRGOLETTE = str.maketrans({**str.maketrans("❛❜❝❞❮❯", "‘’“”‹›"), 0xFE0F: None, 0xFE0E: None, 0x200D: None})   # e niente selettori di variante   # virgolette ornamentali: quelle normali i font le hanno
 
 
 def id_unita(u):
@@ -735,7 +735,7 @@ class Deck(Casa):
             return ""
         if not url.startswith("https://cdn.discordapp.com/"):
             return ""
-        return self.scarica_img(f"v{lato}" + immagini.chiave("", url.encode()), url, lambda d: immagini.tondo(d, lato))
+        return self.scarica_img(f"f{lato}" + immagini.chiave("", url.encode()), url, lambda d: immagini.tondo(d, lato))   # "f": non "v", che e' il vetro (il box ne tiene solo due)
 
     def logo(self, url):
         if not immagini:          # senza Pillow niente immagini
@@ -997,7 +997,29 @@ class Deck(Casa):
             righe += [f"J\t{pulisci(j['titolo'])}\t{pulisci(j['stato'])}\t{pulisci(j['modello'])}" for j in l.get("ultimi", [])[:5]]
         righe += self.righe_pc(c)
         righe.append("END")
+        blocchi += self.emoji_per(righe, inviate)
         return b"".join(blocchi) + ("\n".join(righe) + "\n").encode()
+
+    def emoji_per(self, righe, inviate):
+        """Le emoji nei testi: i font del box non le hanno, gli arrivano come immagini (e<codice>_<altezza>)."""
+        if not immagini:
+            return []
+        trovate = {ch for r in righe for ch in r if 0x2600 <= ord(ch) < 0x2C00 or 0x1F000 <= ord(ch) < 0x1FB00}
+        blocchi = []
+        for ch in trovate:
+            for lato in (18, 26):
+                k = f"e{ord(ch):x}_{lato}"
+                if k in inviate:
+                    continue
+                if k not in self.img:
+                    im = immagini.emoji(ch, lato)
+                    if im is None:
+                        continue
+                    self.metti_img(k, im)
+                larg, alt, fmt, px = self.img[k]
+                blocchi.append(f"IMG\t{k}\t{larg}\t{alt}\t{len(px)}\t{fmt}\n".encode() + px)
+                inviate.add(k)
+        return blocchi
 
     def chiave_box(self):
         """Chiave del box (32 byte, esadecimale): passa solo sul cavo; senza cavo il box la dimostra con la sfida.

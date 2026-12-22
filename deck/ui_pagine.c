@@ -749,8 +749,26 @@ static void dopo_riempimento(lv_obj_t *o) { premibili(o); }
 
 #include "pag_riquadri.c"
 
+/* emoji: font a immagini in coda ai font giapponesi (genfont.py); le immagini (e<codice>_<altezza>) le manda deckd */
+lv_font_t f_emo18, f_emo26;
+static const void *emoji_img(const lv_font_t *f, uint32_t u, uint32_t dopo, int32_t *oy, void *ud)
+{
+	(void)f; (void)dopo;
+	char k[24];
+	int h = (int)(intptr_t)ud;
+	snprintf(k, sizeof k, "e%x_%d", (unsigned)u, h);
+	*oy = -h / 7;                          /* appena sotto la linea di base, come le lettere */
+	return deck_immagine(k);
+}
+
 void ui_crea(void)
 {
+	{
+		lv_font_t *e = lv_imgfont_create(18, emoji_img, (void *)18);
+		if (e) f_emo18 = *e;
+		e = lv_imgfont_create(26, emoji_img, (void *)26);
+		if (e) f_emo26 = *e;
+	}
 	/* niente opa/transform: sul C906 senza GPU forzano il rendering a layer, lentissimo */
 	static const lv_style_prop_t props[] = { LV_STYLE_BG_COLOR, LV_STYLE_BG_OPA, 0 };
 	lv_style_transition_dsc_init(&trans, props, lv_anim_path_ease_out, 110, 0, NULL);

@@ -101,6 +101,30 @@ def accento(im):
     return (int(r * 255) << 16) | (int(g * 255) << 8) | int(b * 255)
 
 
+# Arch e Debian (fonts-noto-color-emoji, fonts-dejavu-core) li mettono in posti diversi
+EMOJI_FONT = ["/usr/share/fonts/noto/NotoColorEmoji.ttf", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"]
+SIMBOLI_FONT = ["/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+
+
+def emoji(c, lato):
+    """Un'emoji (o un simbolo che i font del box non hanno) a colori, alta lato pixel, ARGB8888; None se non c'e'."""
+    from PIL import ImageFont
+    for font, dim, colore in [(p, 109, True) for p in EMOJI_FONT] + [(p, 96, False) for p in SIMBOLI_FONT]:
+        try:
+            f = ImageFont.truetype(font, dim)
+        except OSError:
+            continue
+        im = Image.new("RGBA", (160, 160), (0, 0, 0, 0))
+        ImageDraw.Draw(im).text((10, 10), c, font=f, embedded_color=colore, fill=None if colore else (255, 255, 255, 255))
+        b = im.getbbox()
+        if not b:
+            continue
+        im = im.crop(b)
+        w = max(1, round(im.width * lato / max(im.height, 1)))
+        return im.resize((min(w, lato * 2), lato), Image.LANCZOS)
+    return None
+
+
 def x8888(rgb):
     """RGB (numpy h,w,3) nel formato dello schermo del box (XRGB8888: in memoria B, G, R, 255): si copia senza convertire."""
     import numpy as np

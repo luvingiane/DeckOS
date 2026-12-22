@@ -9,7 +9,7 @@
 #include <sys/time.h>
 #include <time.h>
 
-#define MAX_IMG 64
+#define MAX_IMG 192    /* loghi, avatar, marchi: piccole; le grandi hanno il loro limite (img_fai_posto) */
 
 stato_t proto_nuovo;
 long proto_tz = 3600;          /* scarto dell'ora locale, mandato da deckd */

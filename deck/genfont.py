@@ -42,8 +42,8 @@ conv("fonts/Symbols-Fill.ttf", ",".join(hex(punti[n]) for n in ("play_arrow", "p
 conv("fonts/Symbols-Fill.ttf", ",".join(hex(punti[n]) for n in ("play_arrow", "pause", "skip_previous", "skip_next")), 66, "gen/i_66.c")
 # giapponese: kana e kanji JIS di livello 1, da Noto Sans CJK JP (OFL), in due misure usate come riserva
 GIAPPONESE = open("fonts/giapponese.rng").read()
-conv("fonts/NotoSansJP-sub.ttf", GIAPPONESE, 18, "gen/f_jp18.c")
-conv("fonts/NotoSansJP-sub.ttf", GIAPPONESE, 26, "gen/f_jp26.c")
+conv("fonts/NotoSansJP-sub.ttf", GIAPPONESE, 18, "gen/f_jp18.c", "f_emo18")   # e poi le emoji, immagini da deckd (ui.c)
+conv("fonts/NotoSansJP-sub.ttf", GIAPPONESE, 26, "gen/f_jp26.c", "f_emo26")
 for nome, f, size, ris in (("f_r14", "Inter-Regular", 14, "f_jp18"), ("f_r16", "Inter-Regular", 16, "f_jp18"),
                            ("f_r20", "Inter-Regular", 20, "f_jp18"), ("f_s16", "Inter-SemiBold", 16, "f_jp18"),
                            ("f_s20", "Inter-SemiBold", 20, "f_jp18"), ("f_s26", "Inter-SemiBold", 26, "f_jp26"),
