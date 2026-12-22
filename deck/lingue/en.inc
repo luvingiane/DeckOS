@@ -164,3 +164,8 @@
 { "Al centro", "Centered" }, { "In basso", "At the bottom" },
 { "Cosa sta suonando", "Now playing" }, { "%s · %d lettori · %s", "%s · %d players · %s" }, { "%s · %d lettori", "%s · %d players" },
 { "%s · %s · in pausa", "%s · %s · paused" }, { "%s · in pausa", "%s · paused" },
+{ "Libera AirPlay", "Release AirPlay" }, { "Stacca l'iPhone dal ricevitore se non suona da", "Disconnect the iPhone from the receiver after idle for" }, { "30 min", "30 min" },
+{ "~AirPlay su %s", "AirPlay on %s" },
+{ "Vetro", "Glass" }, { "Schede e dock sfocano lo sfondo che hanno sotto", "Cards and dock blur the wallpaper behind them" },
+{ "Ovunque", "Everywhere" }, { "Solo dock", "Dock only" },
+{ "Sotto a tutte le pagine; in Casa quando non suona niente. Si sceglie nell'hub, scheda Box", "Behind every page; on Home when nothing plays. Pick it in the hub, Box tab" },

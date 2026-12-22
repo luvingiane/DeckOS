@@ -21,7 +21,8 @@ SFONDO_W, SFONDO_H = 1024, 600
 ARTE = 600
 GIOCO_W = 1024
 # zone di vetro del deck, uguali in ui.c: dock e fascia dei riquadri di Casa (x, y, larghezza, altezza)
-VETRI = {"v": (4, 4, 76, 592), "t": (104, 362, 896, 226), "q": (664, 14, 336, 574)}   # dock, riquadri in riga, riquadri in griglia
+VETRI = {"v": (4, 4, 76, 592), "t": (104, 362, 896, 226), "q": (664, 14, 336, 574),   # dock, riquadri in riga, riquadri in griglia
+         "p": (0, 0, 1024, 600)}                                                        # tutto: le schede delle altre pagine
 BASE_SFONDO = (10, 14, 23)
 TINTA_VETRO = (24, 32, 52)
 
@@ -100,6 +101,13 @@ def accento(im):
     return (int(r * 255) << 16) | (int(g * 255) << 8) | int(b * 255)
 
 
+def x8888(rgb):
+    """RGB (numpy h,w,3) nel formato dello schermo del box (XRGB8888: in memoria B, G, R, 255): si copia senza convertire."""
+    import numpy as np
+    c = np.clip(rgb, 0, 255).astype(np.uint8)
+    return np.dstack([c[..., 2], c[..., 1], c[..., 0], np.full(c.shape[:2], 255, np.uint8)])
+
+
 def a565(rgb):
     """RGB (numpy h,w,3) in RGB565 con retino 8x8: senza, le sfumature scure farebbero le strisce."""
     import numpy as np
@@ -174,8 +182,9 @@ def copertina(dati, gioco=False):
     v = Image.fromarray(np.clip(sotto, 0, 255).astype(np.uint8)).resize((256, 150), Image.BOX).filter(ImageFilter.GaussianBlur(5)).resize((SFONDO_W, SFONDO_H), Image.BICUBIC)
     v = np.asarray(v).astype(np.float32)
     # la dock e' piu' scura: ha icone piccole e grigie
-    tinto = lambda n, z: z * (0.52 if n == "v" else 0.76) + np.array(TINTA_VETRO) * (0.40 if n == "v" else 0.24)
-    vetri = {n: (w, h, "5", a565(tinto(n, v[y0:y0 + h, x0:x0 + w])).tobytes()) for n, (x0, y0, w, h) in VETRI.items()}
+    tinto = lambda n, z: z * (0.52 if n in "vp" else 0.76) + np.array(TINTA_VETRO) * (0.40 if n in "vp" else 0.24)   # dock e pagine piu' scure: tanto testo
+    # niente vetro a schermo intero ("p", 1,2 MB) per le copertine: sopra a Casa e Audio le finestre sono piene
+    vetri = {n: (w, h, "5", a565(tinto(n, v[y0:y0 + h, x0:x0 + w])).tobytes()) for n, (x0, y0, w, h) in VETRI.items() if n != "p"}
     arte = (larga, alta, "M", a565(arte).tobytes() + (alfa * 255).astype(np.uint8).tobytes())
     return arte, (SFONDO_W, SFONDO_H, "5", a565(sf).tobytes()), acc, vetri
 
@@ -195,9 +204,11 @@ def sfondo_casa(dati):
     sf *= np.interp(np.arange(SFONDO_H), [0, 40, 130], [0.45, 0.6, 1])[:, None, None]   # in alto: volume e sorgente
     v = Image.fromarray(np.clip(sf, 0, 255).astype(np.uint8)).resize((256, 150), Image.BOX).filter(ImageFilter.GaussianBlur(5))
     v = np.asarray(v.resize((SFONDO_W, SFONDO_H), Image.BICUBIC)).astype(np.float32)
-    tinto = lambda n, z: z * (0.52 if n == "v" else 0.76) + np.array(TINTA_VETRO) * (0.40 if n == "v" else 0.24)
-    vetri = {n: (w, h, "5", a565(tinto(n, v[y:y + h, x:x + w])).tobytes()) for n, (x, y, w, h) in VETRI.items()}
-    return (SFONDO_W, SFONDO_H, "5", a565(sf).tobytes()), acc, vetri
+    tinto = lambda n, z: z * (0.52 if n in "vp" else 0.76) + np.array(TINTA_VETRO) * (0.40 if n in "vp" else 0.24)   # dock e pagine piu' scure: tanto testo
+    # sfondo e vetro di pagina a schermo intero si disegnano a ogni fotogramma mentre si scorre: nel formato dello schermo
+    fmt = lambda n, z: (z.shape[1], z.shape[0], "X", x8888(z).tobytes()) if n == "p" else (z.shape[1], z.shape[0], "5", a565(z).tobytes())
+    vetri = {n: fmt(n, tinto(n, v[y:y + h, x:x + w])) for n, (x, y, w, h) in VETRI.items()}
+    return (SFONDO_W, SFONDO_H, "X", x8888(sf).tobytes()), acc, vetri
 
 
 def logo(dati, lato=36):

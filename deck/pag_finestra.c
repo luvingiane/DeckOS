@@ -216,8 +216,7 @@ void ui_finestra_apri(const char *k, const char *titolo)
 	lv_obj_add_flag(fin_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);
 	lv_obj_add_event_cb(fin_box, chiudi_finestra, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *p = scheda(fin_box, 904, 572);
-	lv_obj_set_pos(p, 104, 14);
-	lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+	lv_obj_set_pos(p, 104, 14);                  /* di vetro come le altre schede */
 	lv_obj_set_style_pad_all(p, 0, 0);
 	lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
 	fin_testa = base(p);

@@ -53,8 +53,8 @@ static void fondi(void)
 	ui_video_velo(fb, &a);
 	{	/* il vetro, un canale alla volta */
 		static uint8_t p[1024 * 576];
-		lv_area_t ar[8]; vv_zona_t z[8];
-		int n = ui_video_vetri(ar, 8);
+		lv_area_t ar[10]; vv_zona_t z[10];
+		int n = ui_video_vetri(ar, 10);
 		for (int i = 0; i < n; i++) z[i] = (vv_zona_t){ (ar[i].x1 - r[0] + fu) * 1024 / tw, (ar[i].y1 - r[1]) * 576 / r[3], (ar[i].x2 - r[0] + fu) * 1024 / tw, (ar[i].y2 - r[1]) * 576 / r[3], 24 };
 		for (int c = 0; c < 24; c += 8) {
 			for (int i = 0; i < 1024 * 576; i++) p[i] = v[i] >> c;

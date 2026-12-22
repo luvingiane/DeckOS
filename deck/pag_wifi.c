@@ -220,9 +220,7 @@ static void tastiera(const char *titolo, const char *iniziale, int segreta, int 
 	lv_obj_set_style_bg_opa(tast_box, 190, 0);
 	lv_obj_add_flag(tast_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);
 	lv_obj_t *p = scheda(tast_box, 904, 572);
-	lv_obj_set_pos(p, 104, 14);
-	lv_obj_set_style_bg_color(p, C(0x182237), 0);
-	lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+	lv_obj_set_pos(p, 104, 14);                  /* di vetro come le altre schede */
 	lv_obj_set_style_pad_all(p, 0, 0);
 	lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_t *t = etichetta(p, &f_s26, C_TXT, ssid);

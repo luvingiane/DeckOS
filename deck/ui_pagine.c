@@ -526,8 +526,31 @@ static const char *OROLOGIO_ID[2] = { "centro", "basso" };
 static const char *OROLOGIO_TXT[2] = { "Al centro", "In basso" };
 static void su_orologio(lv_event_t *e) { deck_comando("orologio", "", OROLOGIO_ID[(int)(intptr_t)lv_event_get_user_data(e)]); }
 static const char *SFONDO_TXT[2] = { "Acceso", "Spento" };
+/* Casa e Audio: lo sfondo della copertina (o quello scelto, a riposo); le altre pagine e senza collegamento: quello scelto.
+ * Le sue immagini restano nel box anche quando si scollega */
+static void sfondo_pagina(void)
+{
+	static char fisso[24];
+	if (S.collegato) snprintf(fisso, sizeof fisso, "%s", S.sfondo_fisso);
+	imposta_sfondo(pagina_musica() || !fisso[0] ? (S.collegato ? S.sfondo : "") : fisso);
+}
+
+static const char *VETRO_ID[3] = { "ovunque", "dock", "no" };
+static const char *VETRO_TXT[3] = { "Ovunque", "Solo dock", "Spento" };
+static lv_obj_t *op_vetro[3];
+static void su_vetro(lv_event_t *e) { deck_comando("vetro_modo", "", VETRO_ID[(int)(intptr_t)lv_event_get_user_data(e)]); }
+
 static void su_sfondo(lv_event_t *e) { deck_comando("sfondo_si", "", lv_event_get_user_data(e) ? "0" : "1"); }
 static const int PAUSA_S[4] = { 60, 300, 900, 0 };
+static const int AIRPLAY_S[4] = { 300, 900, 1800, 0 };
+static const char *AIRPLAY_TXT[4] = { "5 min", "15 min", "30 min", "Mai" };
+static lv_obj_t *op_airplay[4];
+static void su_airplay(lv_event_t *e)
+{
+	char v[8];
+	snprintf(v, sizeof v, "%d", AIRPLAY_S[(int)(intptr_t)lv_event_get_user_data(e)]);
+	deck_comando("airplay_s", "", v);
+}
 static const char *PAUSA_TXT[4] = { "1 min", "5 min", "15 min", "Mai" };
 static lv_obj_t *op_col, *op_disp[3], *op_wifi, *op_riq[6], *op_riq_l[6], *op_usc, *op_usc_rig;
 static char op_usc_firma[512], op_usc_id[96];
@@ -571,7 +594,7 @@ static void su_rinomina(lv_event_t *e)
 
 static lv_obj_t *op_sezione(lv_obj_t *col, const char *t)
 {
-	lv_obj_t *l = etichetta(col, &f_s16, C_TXT3, t);
+	lv_obj_t *l = etichetta(col, &f_s16, C_TXT, t);     /* bianco: sopra allo sfondo il grigio spariva */
 	lv_obj_set_style_pad_top(l, 10, 0);
 	lv_obj_set_style_pad_left(l, 4, 0);
 	return l;
@@ -586,7 +609,7 @@ static lv_obj_t *op_voce(lv_obj_t *col, int h, const char *ico, const char *tit,
 	lv_obj_set_pos(i, 0, 2);
 	lv_obj_t *t = etichetta(c, &f_s20, C_TXT, tit);
 	lv_obj_set_pos(t, 44, 0);
-	*sub = riga1(c, &f_r14, C_TXT3, 400);
+	*sub = riga1(c, &f_r14, C_TXT2, 400);
 	lv_obj_set_pos(*sub, 44, 28);
 	return c;
 }
@@ -659,6 +682,10 @@ static void crea_opzioni(lv_obj_t *p)
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 
 	op_sezione(col, "Audio");
+	c = op_voce(col, 92, ICO_AIRPLAY, "Libera AirPlay", &sub);
+	lv_label_set_text(sub, "Stacca l'iPhone dal ricevitore se non suona da");
+	s = segmenti(c, 4, AIRPLAY_TXT, op_airplay, su_airplay, 420);
+	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 	op_usc = op_voce(col, 92, ICO_SPEAKER, "Uscite audio", &sub);
 	lv_label_set_text(sub, "Tocca un'uscita per darle un nome");
 	op_usc_rig = base(op_usc);
@@ -674,8 +701,12 @@ static void crea_opzioni(lv_obj_t *p)
 	s = segmenti(c, 4, SPEGN_TXT, op_spegn, su_spegnimento, 420);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 	c = op_voce(col, 92, ICO_IMAGE, "Sfondo", &sub);
-	lv_label_set_text(sub, "Quando non suona niente; l'immagine si sceglie nell'hub, scheda Box");
+	lv_label_set_text(sub, "Sotto a tutte le pagine; in Casa quando non suona niente. Si sceglie nell'hub, scheda Box");
 	s = segmenti(c, 2, SFONDO_TXT, op_sfondo, su_sfondo, 280);
+	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
+	c = op_voce(col, 92, ICO_DARK_MODE, "Vetro", &sub);
+	lv_label_set_text(sub, "Schede e dock sfocano lo sfondo che hanno sotto");
+	s = segmenti(c, 3, VETRO_TXT, op_vetro, su_vetro, 420);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 	c = op_voce(col, 92, ICO_TRANSLATE, "Lingua", &sub);
 	lv_label_set_text(sub, "");
@@ -912,7 +943,7 @@ void ui_aggiorna(const stato_t *s)
 
 	/* accento e sfondo seguono la copertina */
 	imposta_accento(S.accento ? S.accento : C_ACC0);
-	imposta_sfondo(pc ? S.sfondo : "");
+	sfondo_pagina();
 	{	/* il vetro si ridisegna quando cambia (o arriva) la sua immagine, o quando sotto parte il video */
 		static const void *v0, *t0;
 		static int sotto0;
@@ -1031,10 +1062,20 @@ void ui_aggiorna(const stato_t *s)
 	for (int i = 0; i < 4; i++) if (PAUSA_S[i] == S.pausa_s) kp = i;
 	if (S.pausa_s > 0 && kp == 3) kp = 2;
 	segna(op_pausa, 4, kp);
+	int ka = 3;
+	for (int i = 0; i < 4; i++) if (AIRPLAY_S[i] == S.airplay_s) ka = i;
+	segna(op_airplay, 4, ka);
 	segna(op_sfondo, 2, !S.sfondo_si);
 	segna(op_orologio, 2, !strcmp(S.orologio, "basso"));
 	for (int i = 0; i < 2; i++) abilita(op_orologio[i], S.collegato && casa_g);
 	for (int i = 0; i < 2; i++) abilita(op_sfondo[i], S.collegato);
+	int kv = !strcmp(S.vetro_modo, "dock") ? 1 : !strcmp(S.vetro_modo, "no") ? 2 : 0;
+	segna(op_vetro, 3, kv);
+	for (int i = 0; i < 3; i++) abilita(op_vetro[i], S.collegato);
+	{	/* cambia il vetro: tutto da ridisegnare */
+		static char vm0[8];
+		if (strcmp(vm0, S.vetro_modo)) { snprintf(vm0, sizeof vm0, "%s", S.vetro_modo); lv_obj_invalidate(lv_screen_active()); }
+	}
 	for (int i = 0; i < N_PAGINE; i++) if (op_pag[i]) {
 		int su = !nascosta(i);
 		lv_obj_t *l = lv_obj_get_child(op_pag[i], 0);

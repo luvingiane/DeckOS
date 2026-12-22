@@ -569,14 +569,12 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 	mostra(E->fonte, c_e || g); mostra(E->tit, c_e || g); mostra(E->artista, c_e || g);
 	mostra(E->ora, !c_e && !g && !pip); mostra(E->data, !c_e && !g && !pip);
 	if (E == &EC) mostra(gioco_box, g);
-	mostra(E->comandi, c_e);
+	mostra(E->comandi, c_e && S.comandi);   /* senza telecomando (AirPlay 2) i tasti mentirebbero */
 	mostra(E->barra_vol, pc && S.desktop);      /* un Pi o un server non hanno volume da toccare */
 	mostra(E->uscita, S.n_uscite > 0);
 	if (c_e || g) {
 		if (g) testo_fmt(E->fonte, S.gioco_amici[0] ? "In gioco · anche %s" : "In gioco%s", S.gioco_amici);
-		else if (S.n_lettori > 1 && S.uscita[0]) testo_fmt(E->fonte, "%s · %d lettori · %s", S.player, S.n_lettori, S.uscita);
-		else if (S.n_lettori > 1) testo_fmt(E->fonte, "%s · %d lettori", S.player, S.n_lettori);
-		else testo_fmt(E->fonte, S.uscita[0] ? "%s · %s" : "%s", S.player, S.uscita);
+		else lv_label_set_text(E->fonte, S.player);     /* solo l'app ("AirPlay su Pi 2"): si legge tutta; l'uscita e' sul tasto */
 		const char *tt = g ? S.gioco : S.titolo[0] ? S.titolo : S.uscita;
 		if (strcmp(lv_label_get_text(E->tit), tt)) {
 			/* i puntini valgono solo con un'altezza fissa: quella che serve, fino al massimo di righe */

@@ -113,12 +113,13 @@ static lv_obj_t *riga1(lv_obj_t *p, const lv_font_t *f, uint32_t col, int w)
 	return l;
 }
 
-/* scheda piena, intonata alla copertina (st_carta): negli elenchi che scorrono la trasparenza costava un terzo del fotogramma */
+/* scheda di vetro: lo sfondo sfocato che ha sotto (deckd prepara il vetro di tutto lo schermo); senza, piena (st_carta) */
+static void vetro(lv_obj_t *o, int modo);
 static lv_obj_t *scheda(lv_obj_t *p, int w, int h)
 {
 	lv_obj_t *o = base(p);
 	lv_obj_set_size(o, w, h);
-	lv_obj_add_style(o, &st_carta, 0);
+	vetro(o, 2);
 	lv_obj_set_style_radius(o, 22, 0);
 	lv_obj_set_style_border_width(o, 1, 0);
 	lv_obj_set_style_border_color(o, C(0xFFFFFF), 0);
@@ -135,10 +136,12 @@ static int video_sotto(void);
 /* sagoma arrotondata e sfumata: con clip_radius LVGL lascia squadrate le immagini non trasformate. Poche misure, si tengono */
 static const lv_image_dsc_t *sagoma(int w, int h, int r)
 {
-	static lv_image_dsc_t m[4];
-	static int n;
-	for (int i = 0; i < n; i++) if ((int)m[i].header.w == w && (int)m[i].header.h == h) return &m[i];
-	uint8_t *p = n < 4 ? malloc(w * h) : NULL;
+	/* una per misura e raggio; restano per sempre (LVGL disegna dopo: non si possono liberare a meta' fotogramma).
+	 * Le schede di tutte le pagine sono qualche decina di misure: oltre le 48 il vetro resta squadrato */
+	static lv_image_dsc_t m[48];
+	static int n, raggio[48];
+	for (int i = 0; i < n; i++) if ((int)m[i].header.w == w && (int)m[i].header.h == h && raggio[i] == r) return &m[i];
+	uint8_t *p = n < 48 ? malloc(w * h) : NULL;
 	if (!p) return NULL;
 	memset(p, 255, w * h);
 	for (int y = 0; y < r; y++) for (int x = 0; x < r; x++) {
@@ -150,6 +153,7 @@ static const lv_image_dsc_t *sagoma(int w, int h, int r)
 		uint8_t v = s * 255 / 16;
 		p[y * w + x] = p[y * w + w - 1 - x] = p[(h - 1 - y) * w + x] = p[(h - 1 - y) * w + w - 1 - x] = v;
 	}
+	raggio[n] = r;
 	lv_image_dsc_t *d = &m[n++];
 	d->header.magic = LV_IMAGE_HEADER_MAGIC;
 	d->header.cf = LV_COLOR_FORMAT_A8;
@@ -159,41 +163,64 @@ static const lv_image_dsc_t *sagoma(int w, int h, int r)
 	return d;
 }
 
+/* Casa e Audio seguono la copertina; le altre pagine (e il box senza collegamento) lo sfondo scelto */
+static int pagina_musica(void) { return S.collegato && (pagina == P_CASA || pagina == P_AUDIO); }
+static const char *vetro_ora(void) { return pagina_musica() || !S.vetro_fisso[0] ? S.vetro : S.vetro_fisso; }
+
 static void disegna_vetro(lv_event_t *e)
 {
 	lv_obj_t *o = lv_event_get_current_target(e);
-	int dock = lv_event_get_user_data(e) != NULL;
+	int modo = (int)(intptr_t)lv_event_get_user_data(e) - 1, dock = modo == 1, pag = modo == 2;
 	lv_area_t a;
 	lv_obj_get_coords(o, &a);
 	char k[28];
-	snprintf(k, sizeof k, "%c%s", dock ? 'v' : casa_g ? 'q' : 't', S.vetro);
-	const lv_image_dsc_t *d = S.vetro[0] && !video_sotto() ? deck_immagine(k) : NULL;
+	const char *vk = vetro_ora();
+	/* Opzioni > Vetro: ovunque, solo la dock, spento */
+	int si = strcmp(S.vetro_modo, "no") && (dock || strcmp(S.vetro_modo, "dock"));
+	snprintf(k, sizeof k, "%c%s", dock ? 'v' : pag ? 'p' : casa_g ? 'q' : 't', vk);
+	const lv_image_dsc_t *d = si && vk[0] && !video_sotto() ? deck_immagine(k) : NULL;
 	if (d) {
-		lv_area_t i = { dock ? DOCK_X : casa_g ? G_X : PAG_X, dock ? DOCK_Y : casa_g ? G_Y : 362, 0, 0 };
+		lv_area_t i = { dock ? DOCK_X : pag ? 0 : casa_g ? G_X : PAG_X, dock ? DOCK_Y : pag ? 0 : casa_g ? G_Y : 362, 0, 0 };
 		i.x2 = i.x1 + d->header.w - 1; i.y2 = i.y1 + d->header.h - 1;
 		lv_draw_image_dsc_t n;
 		lv_draw_image_dsc_init(&n);
 		n.src = d;
 		n.image_area = a;
-		n.bitmap_mask_src = sagoma(lv_area_get_width(&a), lv_area_get_height(&a), lv_obj_get_style_radius(o, 0));
+		/* la maschera degli angoli costa pixel per pixel: solo nei quattro angoli; il resto e' una copia semplice */
+		int w = lv_area_get_width(&a), h = lv_area_get_height(&a), r = LV_MIN(lv_obj_get_style_radius(o, 0), LV_MIN(w, h) / 2);
+		const lv_image_dsc_t *m = sagoma(w, h, r);
+		lv_area_t parti[7] = {
+			{ a.x1, a.y1 + r, a.x2, a.y2 - r },                                          /* fascia centrale */
+			{ a.x1 + r, a.y1, a.x2 - r, a.y1 + r - 1 }, { a.x1 + r, a.y2 - r + 1, a.x2 - r, a.y2 },   /* sopra e sotto */
+			{ a.x1, a.y1, a.x1 + r - 1, a.y1 + r - 1 }, { a.x2 - r + 1, a.y1, a.x2, a.y1 + r - 1 },  /* angoli */
+			{ a.x1, a.y2 - r + 1, a.x1 + r - 1, a.y2 }, { a.x2 - r + 1, a.y2 - r + 1, a.x2, a.y2 } };
 		lv_layer_t *l = lv_event_get_layer(e);
 		lv_area_t prima = l->_clip_area, c;
-		if (lv_area_intersect(&c, &prima, &a)) { l->_clip_area = c; lv_draw_image(l, &n, &i); l->_clip_area = prima; }
+		for (int p = 0; p < 7; p++) {
+			if (!lv_area_intersect(&c, &prima, &parti[p])) continue;
+			n.bitmap_mask_src = p >= 3 ? m : NULL;
+			if (p >= 3 && !m) continue;          /* niente maschera: angolo vuoto piuttosto che squadrato */
+			l->_clip_area = c;
+			lv_draw_image(l, &n, &i);
+		}
+		l->_clip_area = prima;
 		return;
 	}
 	lv_draw_rect_dsc_t r;
 	lv_draw_rect_dsc_init(&r);
 	r.bg_color = C(dock ? C_DOCK : C_CARD);
-	r.bg_opa = dock ? 215 : video_sotto() ? VETRO_TINTA : 200;      /* il video parte accanto alla dock */
+	r.bg_opa = pag || !si ? 235 : video_sotto() ? VETRO_TINTA : dock ? 215 : 200;   /* senza vetro, o sopra al video: quasi piene */   /* sopra al video anche la dock e' vetro sfocato */
 	r.radius = lv_obj_get_style_radius(o, 0);
 	lv_draw_rect(lv_event_get_layer(e), &r, &a);
 }
 
-static void vetro(lv_obj_t *o, int dock)
+/* modo: 0 riquadri di Casa, 1 dock, 2 schede delle altre pagine (vetro di tutto lo schermo) */
+static void vetro(lv_obj_t *o, int modo)
 {
 	lv_obj_remove_style(o, &st_carta, 0);
 	lv_obj_set_style_bg_opa(o, 0, 0);
-	lv_obj_add_event_cb(o, disegna_vetro, LV_EVENT_DRAW_MAIN_BEGIN, dock ? o : NULL);
+	lv_obj_remove_event_cb(o, disegna_vetro);
+	lv_obj_add_event_cb(o, disegna_vetro, LV_EVENT_DRAW_MAIN_BEGIN, (void *)(intptr_t)(modo + 1));
 }
 
 /* area che scorre: deve ricevere il dito anche negli spazi vuoti, altrimenti lo prende chi sta dietro */
@@ -340,10 +367,8 @@ static lv_obj_t *apri_modale(const char *tit, const char *msg, int w)
 	lv_obj_set_style_bg_opa(modale, 170, 0);
 	lv_obj_add_flag(modale, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);   /* USER_1: un velo, non si accende */
 	lv_obj_add_event_cb(modale, fuori_modale, LV_EVENT_CLICKED, NULL);
-	lv_obj_t *c = scheda(modale, w, LV_SIZE_CONTENT);
+	lv_obj_t *c = scheda(modale, w, LV_SIZE_CONTENT);    /* di vetro anche lei */
 	lv_obj_center(c);
-	lv_obj_set_style_bg_color(c, C(0x182237), 0);
-	lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
 	lv_obj_set_style_pad_all(c, 28, 0);
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_style_pad_row(c, 14, 0);
@@ -541,6 +566,7 @@ static void su_nav(lv_event_t *e) { ui_mostra_pagina((int)(intptr_t)lv_event_get
 int ui_num_pagine(void) { return N_PAGINE; }
 const char *ui_nome_pagina(int n) { return NOMI[n]; }
 
+static void sfondo_pagina(void);    /* ui_pagine.c */
 void ui_mostra_pagina(int n)
 {
 	if (n < 0 || n >= N_PAGINE) return;
@@ -548,6 +574,7 @@ void ui_mostra_pagina(int n)
 	ui_video_solo(0);
 	pagina = n;
 	aggiorna_nav();
+	sfondo_pagina();
 	if (n != prima) entra(pag[n], 12, 160);
 }
 

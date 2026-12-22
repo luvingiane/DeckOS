@@ -183,7 +183,7 @@ class Hub(Casa):
                 imp = m.get("imp")
                 if isinstance(imp, dict):
                     b = self.c.setdefault("box", {})
-                    b.update({x: imp[x] for x in ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio") if x in imp})
+                    b.update({x: imp[x] for x in ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio", "airplay_s", "vetro_modo") if x in imp})
                     self.salva()
                 r["v"] = {"chiave": self.c.get("box_chiave", ""), "imp": self.c.get("box", {})}
             elif m["t"] == "wifi":     # le reti del box: chi lo ospita le legge e aggiunge quelle scelte sul deck

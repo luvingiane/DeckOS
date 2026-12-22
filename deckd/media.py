@@ -32,6 +32,29 @@ class Lettori:
     def chiama(self, dest, ogg, iface, metodo, arg=None, tipo=None, ms=800):
         return self.bus.call_sync(dest, ogg, iface, metodo, arg, tipo, Gio.DBusCallFlags.NONE, ms, None)
 
+    def telecomando(self):
+        """Shairport passa i comandi all'iPhone solo col suo telecomando (DACP). 0 solo se shairport dice che non c'e';
+        senza la sua interfaccia D-Bus (compilato senza) non si sa: i tasti restano."""
+        try:
+            return int(bool(self.chiama("org.gnome.ShairportSync", "/org/gnome/ShairportSync", "org.freedesktop.DBus.Properties", "Get",
+                                        GLib.Variant("(ss)", ("org.gnome.ShairportSync.RemoteControl", "Available")),
+                                        GLib.VariantType("(v)")).unpack()[0]))
+        except GLib.Error:
+            return 1
+
+    def stacca_fermo(self, dopo_s):
+        """La sessione AirPlay ferma da piu' di dopo_s secondi si chiude: l'iPhone libera il ricevitore. Una volta sola."""
+        n = PREF + "ShairportSync"
+        if not dopo_s or n not in self.suonava or getattr(self, "staccato", None) == self.suonava[n]:
+            return
+        if time.monotonic() - self.suonava[n] > dopo_s:
+            self.staccato = self.suonava[n]
+            try:
+                self.chiama("org.gnome.ShairportSync", "/org/gnome/ShairportSync", "org.gnome.ShairportSync", "DropSession", ms=3000)
+                return True
+            except GLib.Error:
+                pass
+
     def ha_shairport(self):
         nomi = self.chiama("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames",
                            None, GLib.VariantType("(as)")).unpack()[0]
@@ -72,7 +95,8 @@ class Lettori:
                 "misto": -1 if p.get("Shuffle") is None or (n, "misto") in self.senza else int(bool(p["Shuffle"])),
                 "ripeti": -1 if p.get("LoopStatus") is None or (n, "ripeti") in self.senza
                 else ("None", "Playlist", "Track").index(p["LoopStatus"]) if p["LoopStatus"] in GIRO else 0,
-                "avanti": int(bool(p.get("CanGoNext"))), "indietro": int(bool(p.get("CanGoPrevious")))})
+                "avanti": int(bool(p.get("CanGoNext"))), "indietro": int(bool(p.get("CanGoPrevious"))),
+                "comandi": 1})   # shairport 5.6 comanda anche AirPlay 2 via MPRIS, con RemoteControl.Available falso
         # lo stesso video compare due volte (Firefox e l'integrazione di Plasma): meglio chi porta l'immagine
         trovati.sort(key=lambda t: (-t["suona"], not t["art"], t["bus"] != self.scelto))
         return trovati

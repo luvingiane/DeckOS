@@ -1,7 +1,7 @@
 /* Una finestra del PC: a tutto schermo, o sotto al player in Casa e Audio se e' un PiP. Qui c'e' solo l'interfaccia:
  * i fotogrammi vanno su uno strato del display SOTTO di lei (main_box.c, strato_video.h).
- * Il PiP parte accanto alla dock: un tocco fuori dai comandi toglie tutto, dock compresa, e il video va da bordo a bordo;
- * un altro tocco riporta tutto.
+ * Il PiP e' sempre da bordo a bordo, anche sotto alla dock (di vetro): un tocco fuori dai comandi toglie tutto, dock
+ * compresa, un altro lo riporta; il video non si sposta mai.
  * Le altre finestre ("Guarda sul deck") vanno a tutto schermo, e un tocco torna al deck. */
 static lv_obj_t *vid_scr, *vid_prima, *vid_solo;
 static char vid_chi[48];
@@ -46,8 +46,8 @@ void ui_video_posto(int *r)
 		lv_obj_t *o = lv_obj_get_child(lv_layer_top(), i);
 		if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_height(o) > 120) { memset(r, 0, 4 * sizeof *r); return; }
 	}
-	if (vid_scr || vid_solo) { r[0] = 0; r[1] = 12; r[2] = 1024; r[3] = 576; }
-	else { r[0] = PIP_X; r[1] = pagina == P_CASA ? 0 : PIP_Y; r[2] = PIP_W; r[3] = pagina == P_CASA ? 600 : PIP_H; }      /* uguale con e senza comandi: non si deve spostare */
+	if (vid_scr) { r[0] = 0; r[1] = 12; r[2] = 1024; r[3] = 576; }
+	else { r[0] = 0; r[1] = 0; r[2] = 1024; r[3] = 600; }      /* PiP: tutto lo schermo, con e senza comandi, cosi' non si sposta */
 }
 
 /* Trasparenza dell'interfaccia sopra al video, calcolata sui pixel gia' disegnati su fondo nero. Un bianco disegnato su nero e'
@@ -58,8 +58,8 @@ typedef struct { lv_area_t a; uint8_t o; } vid_rett_t;
 static int vid_rett(vid_rett_t *r, int max)
 {
 	int n = 0;
-	lv_area_t v[8];
-	for (int k = ui_video_vetri(v, 8); n < k && n < max; n++) { r[n].a = v[n]; r[n].o = VETRO_TINTA; }
+	lv_area_t v[10];
+	for (int k = ui_video_vetri(v, 10); n < k && n < max; n++) { r[n].a = v[n]; r[n].o = VETRO_TINTA; }
 	for (uint32_t i = 0; i < lv_obj_get_child_count(lv_layer_top()) && n < max; i++) {
 		lv_obj_t *t = lv_obj_get_child(lv_layer_top(), i);
 		if (!lv_obj_has_flag(t, LV_OBJ_FLAG_HIDDEN)) { lv_obj_get_coords(t, &r[n].a); r[n++].o = 255; }
@@ -78,8 +78,8 @@ void ui_video_velo(uint32_t *schermo, const lv_area_t *a)
 {
 	static uint8_t vx[1024], vc[600], va[600];
 	if (!vc[0]) {
-		static const int X[][2] = { { PIP_X, 255 }, { PIP_X + 14, 190 }, { PIP_X + 60, 0 } };
-		for (int x = 0; x < 1024; x++) vx[x] = 255 - vid_fra(x, X, 3);        /* scuro in alto (volume, uscita) e dove stanno titolo e comandi */
+		static const int X[][2] = { { 0, 150 }, { PIP_X + 60, 0 } };    /* la dock e' vetro: il video passa anche li' sotto */
+		for (int x = 0; x < 1024; x++) vx[x] = 255 - vid_fra(x, X, 2);        /* scuro in alto (volume, uscita) e dove stanno titolo e comandi */
 		static const int YC[][2] = { { 0, 165 }, { 50, 140 }, { 130, 50 }, { 190, 70 }, { 300, 150 }, { 599, 150 } };
 		static const int YA[][2] = { { PIP_Y, 255 }, { PIP_Y + 24, 160 }, { 140, 40 }, { 290, 55 }, { 430, 160 }, { 490, 195 }, { PIP_Y + PIP_H - 1, 255 } };
 		for (int y = 0; y < 600; y++) { vc[y] = vid_fra(y, YC, 6); va[y] = vid_fra(y, YA, 7); }
@@ -115,7 +115,9 @@ static int video_sotto(void) { return vid_sotto(); }
 int ui_video_vetri(lv_area_t *a, int max)
 {
 	int n = 0;
-	if (vid_scr || vid_solo || pagina != P_CASA) return 0;
+	if (vid_scr || vid_solo) return 0;
+	if (!lv_obj_has_flag(dock_box, LV_OBJ_FLAG_HIDDEN) && n < max) lv_obj_get_coords(dock_box, &a[n++]);
+	if (pagina != P_CASA) return n;
 	lv_obj_t *l[] = { casa_tile[0], casa_tile[1], casa_tile[2], casa_tile[3], casa_tile[4], casa_tile[5], vo_box, gi_box };
 	for (int i = 0; i < 8 && n < max; i++)
 		if (l[i] && !lv_obj_has_flag(l[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_get_coords(l[i], &a[n++]);

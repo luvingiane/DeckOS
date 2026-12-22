@@ -65,7 +65,7 @@ static void img_fai_posto(char tipo)
 	for (;;) {
 		int n = 0, v = -1;
 		for (int i = 0; i < MAX_IMG; i++) {
-			if (!img[i].px || img[i].k[0] != tipo || !strcmp(img[i].k, in_arrivo.k)) continue;
+			if (!img[i].px || img[i].k[0] != tipo || img[i].k[1] == 'w' || !strcmp(img[i].k, in_arrivo.k)) continue;   /* 'w': lo sfondo scelto, resta */
 			n++;
 			if (v < 0 || img[i].uso < img[v].uso) v = i;
 		}
@@ -81,13 +81,14 @@ static int img_inizio(const char *r)
 	unsigned long len;
 	if (sscanf(r, "IMG\t%23s\t%d\t%d\t%lu\t%c", k, &w, &h, &len, &fmt) != 5) return 0;
 	static const struct { char c; int cf, byte, riga; } F[] = {
-		{ 'A', LV_COLOR_FORMAT_ARGB8888, 4, 4 }, { '5', LV_COLOR_FORMAT_RGB565, 2, 2 }, { 'M', LV_COLOR_FORMAT_RGB565A8, 3, 2 } };
+		{ 'A', LV_COLOR_FORMAT_ARGB8888, 4, 4 }, { '5', LV_COLOR_FORMAT_RGB565, 2, 2 }, { 'M', LV_COLOR_FORMAT_RGB565A8, 3, 2 },
+		{ 'X', LV_COLOR_FORMAT_XRGB8888, 4, 4 } };   /* X: come lo schermo, si copia senza convertire (sfondo e vetro scelti) */
 	int f = 0;
-	while (f < 3 && F[f].c != fmt) f++;
-	if (f == 3 || w <= 0 || h <= 0 || w > 1024 || h > 600 || len != (unsigned long)w * h * F[f].byte) return 0;
+	while (f < 4 && F[f].c != fmt) f++;
+	if (f == 4 || w <= 0 || h <= 0 || w > 1024 || h > 600 || len != (unsigned long)w * h * F[f].byte) return 0;
 	memset(&in_arrivo, 0, sizeof in_arrivo);
 	snprintf(in_arrivo.k, sizeof in_arrivo.k, "%s", k);
-	if (strchr("hsvt", k[0])) img_fai_posto(k[0]);
+	if (strchr("hsvtqp", k[0])) img_fai_posto(k[0]);
 	in_arrivo.px = malloc(len);   /* se manca memoria i pixel si scartano: meglio senza copertina che scollegati */
 	in_arrivo.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
 	in_arrivo.dsc.header.cf = F[f].cf;
@@ -146,7 +147,7 @@ static void riga_ricevuta(char *r)
 		*t = 0;
 		p = t + 1;
 	}
-	if (!strcmp(c[0], "BEGIN")) { memset(N, 0, sizeof *N); return; }
+	if (!strcmp(c[0], "BEGIN")) { memset(N, 0, sizeof *N); N->comandi = 1; return; }   /* deckd vecchi non lo mandano */
 	if (!strcmp(c[0], "END")) { N->collegato = 1; copia(N->ip_box, sizeof N->ip_box, "192.168.7.2"); proto_istantanea(N); return; }
 	/* prima delle finestre: anche DECKD comincia per D */
 	if (!strcmp(c[0], "CHIAVE") && n >= 2) { proto_chiave(c[1]); return; }
@@ -220,6 +221,11 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "lingua")) copia(N->lingua, sizeof N->lingua, v);
 		else if (!strcmp(k, "casa_disp")) copia(N->casa_disp, sizeof N->casa_disp, v);
 		else if (!strcmp(k, "pausa_s")) N->pausa_s = atoi(v);
+		else if (!strcmp(k, "airplay_s")) N->airplay_s = atoi(v);
+		else if (!strcmp(k, "comandi")) N->comandi = atoi(v);
+		else if (!strcmp(k, "sfondo_fisso")) copia(N->sfondo_fisso, sizeof N->sfondo_fisso, v);
+		else if (!strcmp(k, "vetro_fisso")) copia(N->vetro_fisso, sizeof N->vetro_fisso, v);
+		else if (!strcmp(k, "vetro_modo")) copia(N->vetro_modo, sizeof N->vetro_modo, v);
 		else if (!strcmp(k, "sfondo_si")) N->sfondo_si = atoi(v);
 		else if (!strcmp(k, "desktop")) N->desktop = atoi(v);
 		else if (!strcmp(k, "orologio")) copia(N->orologio, sizeof N->orologio, v);

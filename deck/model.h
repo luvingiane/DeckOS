@@ -48,6 +48,11 @@ typedef struct {
 	char casa[6][96];           /* cosa mostrano i riquadri di Casa (4, o 6 in griglia 2x3) */
 	char casa_disp[8];          /* disposizione di Casa: "riga", "2x2", "2x3" */
 	int pausa_s;                /* in pausa, dopo quanto Casa torna all'orologio (0 = mai) */
+	int airplay_s;              /* senza suonare, dopo quanto la sessione AirPlay si chiude (0 = mai) */
+	int comandi;                /* il lettore accetta play/pausa e salti (AirPlay 2 dall'iPhone di solito no) */
+	char sfondo_fisso[24];      /* lo sfondo scelto nell'hub: nelle pagine non musicali e senza collegamento */
+	char vetro_fisso[24];       /* ... e il suo vetro */
+	char vetro_modo[8];         /* "ovunque", "dock" (solo la dock), "no" */
 	int sfondo_si;              /* lo sfondo scelto nell'hub, a schermo fermo */
 	int desktop;                /* il deckd collegato ha un desktop (audio, app); un Pi o un server no */
 	char orologio[8];           /* Casa a griglia, a riposo: "centro" o "basso" */
