@@ -28,3 +28,6 @@ Il deck prova prima il cavo, poi quegli indirizzi; da rete deckd manda `SFIDA` e
 chiave sul numero (deck/sha256.h, verificato da deck/prova_sha256.c). Dopo 6 s senza dati cambia strada; in WiFi riprova
 il cavo ogni 10 s e ci torna appena risponde. Prova col cavo attaccato: `echo "rete wifi" > /tmp/deck.cmd` (poi `rete cavo`).
 Misurato: cavo staccato -> WiFi in ~8 s, cavo di nuovo -> cavo in meno di 10 s. Il video in PiP passa solo dal cavo.
+Ripiego attraverso un altro PC della LAN (qui il Pi 2): `strumenti/inoltro/casa-inoltro.{socket,service}`, unita' utente
+con `systemd-socket-proxyd` che inoltra al deckd del PC via Tailscale; l'indirizzo va in `box_ripieghi` della config di
+deckd. deckd chiede la chiave anche lungo questa strada (arriva da un IP Tailscale, non dal cavo).

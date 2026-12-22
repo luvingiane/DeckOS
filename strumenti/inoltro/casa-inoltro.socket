@@ -1,0 +1,12 @@
+# Inoltro per il box (su un PC della LAN, es. il Pi 2): chi arriva qui va al deckd di un PC raggiungibile via Tailscale.
+# Ascolta solo sull'indirizzo di casa; deckd chiede comunque la chiave del box (sfida HMAC).
+# Installazione (utente, con linger): ~/.config/systemd/user/, poi systemctl --user enable --now casa-inoltro.socket
+[Unit]
+Description=Inoltro del box CarPlay verso deckd (porta 8765)
+
+[Socket]
+ListenStream=<ip-lan-di-questo-pc>:8765
+FreeBind=true
+
+[Install]
+WantedBy=sockets.target

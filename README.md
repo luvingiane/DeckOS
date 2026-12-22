@@ -152,6 +152,9 @@ through a udev rule.
   Vencord build, keeping a backup. The plugin sends only the voice state (channel, names, avatars, who is speaking) to
   a local Unix socket.
 - **Window capture and PiP** (Plasma 6): `make -C cattura installa && kbuildsycoca6`.
+- **Relay through another PC** (e.g. a Raspberry Pi on the same LAN, reaching the `deckd` PC over Tailscale): fill in
+  and install `strumenti/inoltro/casa-inoltro.{socket,service}` as user units, then add `"<pi-ip>:8765"` to
+  `box_ripieghi` in the `deckd` config. The box still has to pass the key challenge.
 
 ## Try it without a box
 

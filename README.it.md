@@ -151,6 +151,9 @@ di solito con una regola udev.
   Vencord, tenendone una copia. Il plugin manda a un socket Unix locale solo lo stato della chiamata (canale, nomi,
   avatar, chi parla).
 - **Cattura delle finestre e PiP** (Plasma 6): `make -C cattura installa && kbuildsycoca6`.
+- **Inoltro attraverso un altro PC** (per esempio un Raspberry Pi nella stessa LAN, che raggiunge il PC con `deckd` via
+  Tailscale): completa e installa come unità utente `strumenti/inoltro/casa-inoltro.{socket,service}`, poi aggiungi
+  `"<ip-del-pi>:8765"` a `box_ripieghi` nella configurazione di `deckd`. Il box deve comunque superare la sfida.
 
 ## Provarlo senza il box
 
