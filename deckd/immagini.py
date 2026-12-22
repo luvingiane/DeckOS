@@ -165,6 +165,26 @@ def copertina(dati, gioco=False):
     return arte, (SFONDO_W, SFONDO_H, "5", a565(sf).tobytes()), acc, vetri
 
 
+def sfondo_casa(dati):
+    """Lo sfondo scelto nella pagina dell'hub, a schermo fermo: nitido, scurito quanto basta per il testo bianco,
+    col suo accento e il vetro di dock e riquadri. Torna (sfondo, accento, vetri) come copertina()."""
+    import numpy as np
+    im = Image.open(io.BytesIO(dati)).convert("RGB")
+    r = max(SFONDO_W / im.width, SFONDO_H / im.height)
+    im = im.resize((max(SFONDO_W, round(im.width * r)), max(SFONDO_H, round(im.height * r))), Image.LANCZOS)
+    x0, y0 = (im.width - SFONDO_W) // 2, (im.height - SFONDO_H) // 2
+    im = im.crop((x0, y0, x0 + SFONDO_W, y0 + SFONDO_H))
+    acc = accento(im)
+    sf = np.asarray(im).astype(np.float32)
+    sf *= min(1.0, 90 / max(float(sf.mean()), 1.0))                                 # le immagini chiare si abbassano
+    sf *= np.interp(np.arange(SFONDO_H), [0, 40, 130], [0.45, 0.6, 1])[:, None, None]   # in alto: volume e sorgente
+    v = Image.fromarray(np.clip(sf, 0, 255).astype(np.uint8)).resize((256, 150), Image.BOX).filter(ImageFilter.GaussianBlur(5))
+    v = np.asarray(v.resize((SFONDO_W, SFONDO_H), Image.BICUBIC)).astype(np.float32)
+    tinto = lambda n, z: z * (0.52 if n == "v" else 0.76) + np.array(TINTA_VETRO) * (0.40 if n == "v" else 0.24)
+    vetri = {n: (w, h, "5", a565(tinto(n, v[y:y + h, x:x + w])).tobytes()) for n, (x, y, w, h) in VETRI.items()}
+    return (SFONDO_W, SFONDO_H, "5", a565(sf).tobytes()), acc, vetri
+
+
 def logo(dati, lato=36):
     """Un logo (webp/png) in un quadrato lato x lato, trasparenza conservata."""
     im = Image.open(io.BytesIO(dati)).convert("RGBA")

@@ -153,7 +153,7 @@ class Hub(Casa):
                     f = self.attese.pop(m["n"])
                     if not f.done():
                         f.set_result(m)
-                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi", "box"):
+                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi", "box", "sfondo"):
                     self.tieni(self.richiesta(id_, m, w))
         except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
@@ -171,6 +171,9 @@ class Hub(Casa):
                 r["e"] = None if self.puo(da, "admin") else "Questo computer non può configurare l'hub"
                 if not r["e"]:
                     r["v"] = self.biglietto()
+            elif m["t"] == "sfondo":   # l'immagine, per i deckd che la preparano per il box
+                p = DATI / "sfondo.jpg"
+                r["v"] = base64.b64encode(p.read_bytes()).decode() if p.exists() else ""
             elif m["t"] == "box":      # chiave e impostazioni del box, uguali su ogni deckd
                 k = str(m.get("chiave", ""))
                 if not re.fullmatch(r"[0-9a-f]{64}", self.c.get("box_chiave", "")) and re.fullmatch(r"[0-9a-f]{64}", k):
@@ -180,7 +183,7 @@ class Hub(Casa):
                 imp = m.get("imp")
                 if isinstance(imp, dict):
                     b = self.c.setdefault("box", {})
-                    b.update({x: imp[x] for x in ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp") if x in imp})
+                    b.update({x: imp[x] for x in ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si") if x in imp})
                     self.salva()
                 r["v"] = {"chiave": self.c.get("box_chiave", ""), "imp": self.c.get("box", {})}
             elif m["t"] == "wifi":     # le reti del box: chi lo ospita le legge e aggiunge quelle scelte sul deck
@@ -408,12 +411,12 @@ class Hub(Casa):
         req["dentro"] = dentro
         r = await handler(req)
         r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
-                          "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'none'"})
+                          "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'none'"})
         return r
 
     def app(self):
-        a = web.Application(middlewares=[self.guardia], client_max_size=1 << 16)
-        a.add_routes([web.get("/", self.w_pagina), web.get("/{f:pagina.js|ingresso.js|stile.css}", self.w_file), web.get("/entra", self.w_biglietto), web.post("/api/entra", self.w_entra),
+        a = web.Application(middlewares=[self.guardia], client_max_size=1 << 21)   # lo sfondo del box arriva gia' ridotto (JPEG 1024x600)
+        a.add_routes([web.get("/", self.w_pagina), web.get("/{f:pagina.js|ingresso.js|stile.css}", self.w_file), web.get("/entra", self.w_biglietto), web.get("/sfondo.jpg", self.w_sfondo), web.post("/api/entra", self.w_entra),
                       web.get("/api/stato", self.w_stato), web.post("/api/{cosa}", self.w_azione)])
         return a
 
@@ -449,8 +452,13 @@ class Hub(Casa):
                                   "homebridge": {"url": hb["url"], "utente": hb["utente"], "ha_password": bool(hb["password"])},
                                   "steam": {"ha_chiave": bool(self.c["steam"]["chiave"]), "msg": self.amici_msg},
                                   "wifi": [w["ssid"] for w in self.c["wifi"]], "ha_password": bool(self.c["password"]),
+                                  "sfondo": self.c.get("box", {}).get("sfondo", ""),
                                   "chiave_ssh": (DATI / "id_casa_hub.pub").read_text().strip(), "versione": self.pacchetto()[1],
                                   "distribuzioni": self.distribuzioni})
+
+    async def w_sfondo(self, req):
+        p = DATI / "sfondo.jpg"
+        return web.FileResponse(p, headers={"Cache-Control": "no-store"}) if p.exists() else web.Response(status=404)
 
     async def w_azione(self, req):
         d, cosa = await req.json(), req.match_info["cosa"]
@@ -495,6 +503,21 @@ class Hub(Casa):
             self.c["steam"]["chiave"] = k
             await asyncio.to_thread(self.leggi_amici)
             e = self.amici_msg or None
+        elif cosa == "sfondo":     # lo sfondo del box a schermo fermo: la pagina lo manda gia' ridotto a 1024x600
+            p = DATI / "sfondo.jpg"
+            if d.get("azione") == "togli":
+                p.unlink(missing_ok=True)
+                self.c.setdefault("box", {})["sfondo"] = ""
+            else:
+                try:
+                    dati = base64.b64decode(str(d.get("dati", "")), validate=True)
+                except ValueError:
+                    dati = b""
+                if not dati.startswith(b"\xff\xd8") or len(dati) > 1_500_000:
+                    return web.json_response({"e": "Serve un'immagine JPEG fino a 1,5 MB"}, status=400)
+                p.write_bytes(dati)
+                self.c.setdefault("box", {})["sfondo"] = hashlib.sha256(dati).hexdigest()[:12]
+                log("sfondo del box nuovo", self.c["box"]["sfondo"])
         elif cosa == "wifi":
             s = testo("ssid", 32)
             self.c["wifi"] = [w for w in self.c["wifi"] if w["ssid"] != s]

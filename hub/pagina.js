@@ -68,6 +68,26 @@ const SCHEDE = {
             i.modelli.map(m => el("tr", {}, el("td", {}, m.nome), el("td", { className: "num" }, m.richieste.toLocaleString("it")), el("td", { className: "num" }, grande(m.token)), el("td", { className: "num" }, dollari(m.costo))))),
         el("h2", {}, "Lavori"), l.ok ? [p(`${l.corso} in corso · ${l.coda} in coda · ${l.fatti} fatti · ${l.fermi} fermi`), l.ultimi.map(x => el("div", { className: "carta" }, el("h3", {}, x.titolo), p([x.stato, x.modello].filter(Boolean).join(" · "))))] : p("agent-dashboard non risponde")];
     },
+    Box() {
+        const file = el("input", { type: "file", accept: "image/*", id: "sf" });
+        const carica_sfondo = async () => {
+            const f = file.files[0];
+            if (!f) return esito("Scegli un'immagine");
+            // ridotta qui, a 1024x600 come lo schermo del box, presa dal centro
+            const im = await createImageBitmap(f), c = el("canvas", { width: 1024, height: 600 });
+            const r = Math.max(1024 / im.width, 600 / im.height), w = im.width * r, h = im.height * r;
+            c.getContext("2d").drawImage(im, (1024 - w) / 2, (600 - h) / 2, w, h);
+            const b = await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.88));
+            const dati = await new Promise(ok => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1]); l.readAsDataURL(b); });
+            await fai("sfondo", { dati }, "Sfondo caricato: arriva al box entro mezzo minuto");
+        };
+        return [p("Lo sfondo del box quando non suona niente. Vale per ogni deckd che serve il pannello; sul box si accende e si spegne da Opzioni."),
+            el("div", { className: "carta" }, el("h3", {}, "Sfondo"),
+                S.sfondo ? el("img", { src: "/sfondo.jpg?" + S.sfondo, alt: "Sfondo attuale", className: "anteprima" }) : p("Nessuno sfondo: c'è il gradiente."),
+                el("label", { htmlFor: "sf" }, "Immagine (si adatta a 1024×600, presa dal centro)"), file,
+                giu(el("button", { className: "forte", type: "button", onclick: carica_sfondo }, "Carica"),
+                    S.sfondo && el("button", { className: "via", type: "button", onclick: () => fai("sfondo", { azione: "togli" }, "Sfondo tolto") }, "Togli")))];
+    },
     WiFi() {
         const s = campo("ws", "Nome della rete", { maxLength: 32 }), w = campo("wp", "Password", { type: "password", autocomplete: "new-password" });
         return [p("Le reti che il box userà quando il cavo USB non c'è. Le password restano qui e si danno solo al box."),

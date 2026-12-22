@@ -521,12 +521,30 @@ static lv_obj_t *voce(lv_obj_t *p, int y, int h, const char *ico, const char *ti
 }
 
 /* Opzioni: sezioni una sotto l'altra, la pagina scorre. Ogni cosa che altrove si fa con un gesto qui ha il suo posto. */
+static lv_obj_t *op_pausa[4], *op_pag[N_PAGINE], *op_sfondo[2];
+static const char *SFONDO_TXT[2] = { "Acceso", "Spento" };
+static void su_sfondo(lv_event_t *e) { deck_comando("sfondo_si", "", lv_event_get_user_data(e) ? "0" : "1"); }
+static const int PAUSA_S[4] = { 60, 300, 900, 0 };
+static const char *PAUSA_TXT[4] = { "1 min", "5 min", "15 min", "Mai" };
 static lv_obj_t *op_col, *op_disp[3], *op_wifi, *op_riq[6], *op_riq_l[6], *op_usc, *op_usc_rig;
 static char op_usc_firma[512], op_usc_id[96];
 static const char *DISP_ID[3] = { "riga", "2x2", "2x3" };
 static const char *DISP_TXT[3] = { "Riga", "2×2", "2×3" };
 static void riq_scegli(int i);                                /* pag_riquadri.c */
 static const char *riq_nome(int i, int pc);
+
+static void su_pausa(lv_event_t *e)
+{
+	char v[8];
+	snprintf(v, sizeof v, "%d", PAUSA_S[(int)(intptr_t)lv_event_get_user_data(e)]);
+	deck_comando("pausa_s", "", v);
+}
+
+static void su_op_pag(lv_event_t *e)
+{
+	int p = (int)(intptr_t)lv_event_get_user_data(e);
+	deck_comando("dock", CHIAVE_PAG[p], nascosta(p) ? "1" : "0");
+}
 
 static void su_disp(lv_event_t *e) { deck_comando("casa_disp", "", DISP_ID[(int)(intptr_t)lv_event_get_user_data(e)]); }
 static void su_apri_wifi(lv_event_t *e) { (void)e; ui_wifi_apri(); }
@@ -603,6 +621,25 @@ static void crea_opzioni(lv_obj_t *p)
 		lv_obj_add_event_cb(b, su_op_riq, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 	}
 
+	c = op_voce(col, 92, ICO_SCHEDULE, "Torna all'orologio", &sub);
+	lv_label_set_text(sub, "Quando la musica è in pausa o ferma da");
+	s = segmenti(c, 4, PAUSA_TXT, op_pausa, su_pausa, 420);
+	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
+	c = op_voce(col, 150, ICO_MENU, "Pagine nella dock", &sub);
+	lv_label_set_text(sub, "Tocca per toglierle o rimetterle; Casa e Opzioni restano sempre");
+	lv_obj_set_width(sub, PAG_W - 90);
+	r = base(c);
+	lv_obj_set_size(r, PAG_W - 44, 56);
+	lv_obj_set_pos(r, 0, 62);
+	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+	lv_obj_set_style_pad_column(r, 8, 0);
+	for (int i = 0; i < N_PAGINE; i++) {
+		if (!CHIAVE_PAG[i][0]) continue;
+		lv_obj_t *b = op_pag[i] = pulsante(r, 112, 52, 0xFFFFFF, 20, C_TXT, NOMI[i]);
+		lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &f_s16, 0);
+		lv_obj_add_event_cb(b, su_op_pag, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+	}
+
 	op_sezione(col, "Rete");
 	c = op_voce(col, 92, ICO_WIFI, "Wi-Fi", &op_wifi);
 	lv_obj_t *b = pulsante(c, 150, 48, 0xFFFFFF, 30, C_TXT, "Reti");
@@ -628,6 +665,10 @@ static void crea_opzioni(lv_obj_t *p)
 	c = op_voce(col, 92, ICO_TIMER, "Spegnimento automatico", &sub);
 	lv_label_set_text(sub, "Si riaccende al primo tocco.");
 	s = segmenti(c, 4, SPEGN_TXT, op_spegn, su_spegnimento, 420);
+	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
+	c = op_voce(col, 92, ICO_IMAGE, "Sfondo", &sub);
+	lv_label_set_text(sub, "Quando non suona niente; l'immagine si sceglie nell'hub, scheda Box");
+	s = segmenti(c, 2, SFONDO_TXT, op_sfondo, su_sfondo, 280);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 	c = op_voce(col, 92, ICO_TRANSLATE, "Lingua", &sub);
 	lv_label_set_text(sub, "");
@@ -979,6 +1020,20 @@ void ui_aggiorna(const stato_t *s)
 		abilita(op_riq[i], S.collegato);
 	}
 	for (int i = 0; i < 3; i++) abilita(op_disp[i], S.collegato);
+	int kp = 3;
+	for (int i = 0; i < 4; i++) if (PAUSA_S[i] == S.pausa_s) kp = i;
+	if (S.pausa_s > 0 && kp == 3) kp = 2;
+	segna(op_pausa, 4, kp);
+	segna(op_sfondo, 2, !S.sfondo_si);
+	for (int i = 0; i < 2; i++) abilita(op_sfondo[i], S.collegato);
+	for (int i = 0; i < N_PAGINE; i++) if (op_pag[i]) {
+		int su = !nascosta(i);
+		lv_obj_t *l = lv_obj_get_child(op_pag[i], 0);
+		lv_obj_set_style_bg_color(op_pag[i], C(su ? acc : 0xFFFFFF), 0);     /* accesa: colore d'accento; tolta: appena visibile */
+		lv_obj_set_style_bg_opa(op_pag[i], su ? LV_OPA_COVER : 16, 0);
+		lv_obj_set_style_text_color(l, C(su ? 0x0B1020 : C_TXT3), 0);
+		abilita(op_pag[i], S.collegato);
+	}
 	riempi_uscite_opz();
 	testo_fmt(op_info, "Versione %s · Linux 6.1 su Allwinner F133 · LVGL 9.2", S.versione);
 }

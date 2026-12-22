@@ -8,6 +8,7 @@ e carica da solo il sistema sul box quando lo trova in modalità FEL.
 Le immagini (copertine, sfondo, logo e icone) si preparano qui con Pillow: vedi immagini.py.
 """
 import asyncio
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -39,7 +40,8 @@ try:
     import funzioni
     import media
     import voce
-    SCHERMO = True
+    # un desktop vero ha anche l'audio di PipeWire: un Raspberry o un server le librerie possono averle, l'audio no
+    SCHERMO = bool(shutil.which("wpctl") and shutil.which("pactl"))
 except (ImportError, ValueError):
     SCHERMO = False
 try:
@@ -63,7 +65,7 @@ CONF_DIR = Path.home() / ".config" / "carplay-deck"
 CONF = CONF_DIR / "config.json"
 DATI = Path.home() / ".local" / "share" / "carplay-deck"
 PORTA = 8765
-BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp")
+BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si")
 CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio"]   # i riquadri di Casa: quattro, sei in griglia 2x3   # impostazioni del box, non del PC: uguali su ogni deckd
 
 CONFIG_BASE = {
@@ -73,7 +75,10 @@ CONFIG_BASE = {
     "lingua": "it",                  # lingua del deck: "it" o "en"
     "fuso": "",                      # fuso orario del box (es. Europe/Rome): vuoto = quello di questo PC
     "casa": ["luci", "server", "app", "schermi", "pc", "audio"],   # riquadri di Casa: pagine, app:id, luce:id, guest:tipo:id
-    "casa_disp": "riga",             # Casa: riquadri in "riga" sotto al player, o in griglia "2x2" / "2x3" accanto
+    "casa_disp": "riga",
+    "pausa_s": 600,                  # dopo quanto, in pausa, Casa torna all'orologio (0 = mai)
+    "dock_nascoste": [],             # pagine tolte dalla dock da Opzioni (luci, server, ...)
+    "sfondo_si": True,               # lo sfondo scelto nell'hub, quando non suona niente             # Casa: riquadri in "riga" sotto al player, o in griglia "2x2" / "2x3" accanto
     "nome_pc": "",          # vuoto: il nome host del PC
     "server": {"nome": "Server", "lan": "", "tailscale": "",
                "utente": "root", "chiave": "~/.ssh/id_ed25519", "nodo": "pve", "proxmenux_porta": 8008,
@@ -160,7 +165,7 @@ class Deck(Casa):
         self.box_schermo = {}      # collegamento -> schermo acceso
         self.svegliare = set()     # per ogni box collegato: manda subito lo stato
         if SCHERMO:
-            self.lettori, self.spettro = media.Lettori(), media.Spettro()
+            self.lettori, self.spettro = media.Lettori(lambda: self.c.get("pausa_s", 600)), media.Spettro()
             self.finestre = finestre.Finestre(self.novita)
             self.voce = voce.Discord(self.novita)
         else:
@@ -324,7 +329,10 @@ class Deck(Casa):
         g = self.gioco or {}
         self.s.update(gioco=g.get("nome", ""), gioco_id=g.get("id", ""), gioco_da=g.get("da", 0), gioco_min=g.get("minuti", 0),
                       gioco_amici=steam.elenco((self.casa_hub() or {}).get("amici", {}).get(g.get("id"), [])))
-        self.copertina(a["art"] if a else g.get("immagine", ""), not a, a["url"] if a else "")
+        if a or g:
+            self.copertina(a["art"] if a else g.get("immagine", ""), not a, a["url"] if a else "")
+        else:
+            self.aggiorna_sfondo()
         self.spettro.attiva(bool(a and a["suona"] and any(self.box_schermo.values())))
 
     def copertina(self, url, gioco=False, pagina=""):
@@ -342,7 +350,7 @@ class Deck(Casa):
             log("copertina:", e)
             return
         k = immagini.chiave("", dati)
-        for vecchia in [x for x in self.img if x[0] in "hsvt"]:   # del brano di prima non serve piu' niente
+        for vecchia in [x for x in self.img if x[0] in "hsvtq"]:   # del brano di prima non serve piu' niente
             del self.img[vecchia]
         self.img["h" + k], self.img["s" + k] = arte, sf
         for n, v in vetri.items():
@@ -470,8 +478,16 @@ class Deck(Casa):
             if rc:
                 return "Il monitor non risponde"
             self.s["lum_monitor"] = int(val)
-        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua", "casa_disp"):
-            if az == "lingua" and val in ("it", "en"):
+        elif az in ("lum_box", "spegnimento", "modo_rete", "lingua", "casa_disp", "pausa_s", "dock", "sfondo_si"):
+            if az == "sfondo_si" and val in ("0", "1"):
+                self.c["sfondo_si"] = val == "1"
+                self.art_url = None
+            elif az == "pausa_s" and val in ("60", "300", "900", "0"):
+                self.c["pausa_s"] = int(val)
+            elif az == "dock" and id_ in ("audio", "luci", "server", "pc", "app", "ia", "schermi"):
+                n = [x for x in self.c.get("dock_nascoste", []) if x != id_]
+                self.c["dock_nascoste"] = n + ([id_] if val == "0" else [])
+            elif az == "lingua" and val in ("it", "en"):
                 self.c["lingua"] = val
             elif az == "casa_disp" and val in ("riga", "2x2", "2x3"):
                 self.c["casa_disp"] = val
@@ -779,7 +795,7 @@ class Deck(Casa):
                  pip=next((w["id"] for w in self.finestre.elenco if w["pip"] and not w["ridotta"]), "") if video.cattura_presente() else "",
                  ia_conf=int(bool(self.c["hub"].get("impronta"))),
                  pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
-                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), accento=f"{self.art['accento']:06x}")
+                 uscita=attiva, arte=self.art["arte"], sfondo=self.art["sfondo"], vetro=self.art["vetro"], casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), pausa_s=self.c.get("pausa_s", 600), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{self.art['accento']:06x}")
         v = self.voce.stato
         v_righe = []
         if v["canale"]:
@@ -844,6 +860,54 @@ class Deck(Casa):
             os.environ["TZ"] = f
             time.tzset()
 
+    def sfondo_impronta(self):
+        p = CONF_DIR / "sfondo.jpg"
+        return hashlib.sha256(p.read_bytes()).hexdigest()[:12] if p.exists() else ""
+
+    def scarica_sfondo(self, impronta):
+        """Lo sfondo del box dall'hub (vuoto: tolto). Si tiene qui, accanto alla configurazione."""
+        p = CONF_DIR / "sfondo.jpg"
+        if not impronta:
+            p.unlink(missing_ok=True)
+        else:
+            try:
+                e = self.hub.chiedi(t="sfondo")
+                dati = base64.b64decode(e.get("v") or "")
+            except (OSError, ValueError):
+                return
+            if not dati.startswith(b"\xff\xd8"):
+                return
+            t = p.with_suffix(".tmp")
+            t.write_bytes(dati)
+            t.replace(p)
+        log("sfondo del box:", impronta or "tolto")
+        self.art_url = None          # si rifa' alla prossima occhiata
+        self.novita()
+
+    def aggiorna_sfondo(self):
+        """A schermo fermo (niente musica ne' gioco) lo sfondo scelto nell'hub, se acceso da Opzioni."""
+        p = CONF_DIR / "sfondo.jpg"
+        if not immagini or not self.c.get("sfondo_si", True) or not p.exists():
+            return self.copertina("")
+        k = "sfondo:" + self.sfondo_impronta()
+        if self.art_url == (k, ""):
+            return
+        self.art_url = (k, "")
+        dati = p.read_bytes()
+        try:
+            sf, acc, vetri = immagini.sfondo_casa(dati)
+        except Exception as e:
+            log("sfondo:", e)
+            self.art = {"arte": "", "sfondo": "", "vetro": "", "accento": 0}
+            return
+        c = immagini.chiave("", dati)
+        for vecchia in [x for x in self.img if x[0] in "hsvtq"]:
+            del self.img[vecchia]
+        self.img["s" + c] = sf
+        for n, v in vetri.items():
+            self.img[n + c] = v
+        self.art = {"arte": "", "sfondo": "s" + c, "vetro": c, "accento": acc}
+
     def allinea_box(self, cambiate=False, solo=None):
         """Chiave e impostazioni del box (BOX_COMUNI) uguali su ogni deckd: le tiene l'hub.
         cambiate: le nostre sono appena cambiate dal box, vanno all'hub; altrimenti vince l'hub.
@@ -860,6 +924,9 @@ class Deck(Casa):
         if isinstance(k, str) and re.fullmatch(r"[0-9a-f]{64}", k) and k != self.c["box_chiave"]:
             self.c["box_chiave"], nuove = k, True
             log("chiave del box presa dall'hub")
+        sf = imp.get("sfondo", "")
+        if isinstance(sf, str) and sf != self.sfondo_impronta():
+            self.scarica_sfondo(sf)
         mancano = {x: self.c[x] for x in BOX_COMUNI if x not in imp and self.c.get(x)}
         if mancano and not cambiate and solo is None:   # quelle che l'hub non ha ancora: partono le nostre, solo quelle
             return self.allinea_box(solo=mancano)
@@ -1170,7 +1237,8 @@ class Deck(Casa):
             porta = self.c.get("porta_box", PORTA)
             srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
-            await asyncio.gather(*comuni, srv.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5))
+            await asyncio.gather(*comuni, srv.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
+                                 self.ciclo(self.aggiorna_sfondo, 3))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)

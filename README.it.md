@@ -23,7 +23,8 @@ pixel del box.
 | **IA** | Consumi di Claude Code e Codex a prezzo di listino, quanto resta dei limiti dell'abbonamento, lavori di agent-dashboard. |
 | **Wi-Fi** | Elenco delle reti, tastiera per la password, reti salvate. |
 | **Casa** | Il player con quattro riquadri in riga sotto, oppure con quattro o sei riquadri in griglia accanto alla copertina. Ogni riquadro mostra una pagina, un'app, una luce o una VM. |
-| **Opzioni** | Disposizione e contenuto dei riquadri, Wi-Fi, collegamento, nomi delle uscite audio, spegnimento dello schermo, lingua. |
+| **Opzioni** | Disposizione e contenuto dei riquadri, dopo quanto una pausa riporta Casa all'orologio, quali pagine restano nella dock, Wi-Fi, collegamento, nomi delle uscite audio, spegnimento dello schermo, sfondo, lingua. |
+| **Sfondo** | Si carica dalla pagina di casa-hub (scheda Box), ridotto nel browser; ogni `deckd` lo prepara per il box e compare quando non suona niente. |
 | **Lingua** | Italiano o inglese, in Opzioni. |
 
 <p>

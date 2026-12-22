@@ -45,6 +45,10 @@ typedef struct {
 	char vetro[24];             /* v+chiave: vetro della dock, t+chiave: fascia dei riquadri di Casa */
 	char casa[6][96];           /* cosa mostrano i riquadri di Casa (4, o 6 in griglia 2x3) */
 	char casa_disp[8];          /* disposizione di Casa: "riga", "2x2", "2x3" */
+	int pausa_s;                /* in pausa, dopo quanto Casa torna all'orologio (0 = mai) */
+	int sfondo_si;              /* lo sfondo scelto nell'hub, a schermo fermo */
+	int desktop;                /* il deckd collegato ha un desktop (audio, app); un Pi o un server no */
+	char dock_nascoste[96];     /* pagine tolte dalla dock: "luci,ia" */
 	char arte[24], sfondo[24];  /* chiavi delle immagini mandate da deckd, vuote senza copertina */
 	uint32_t accento;           /* colore preso dalla copertina, 0 = nessuno */
 	uscita_t uscite[MAX_USCITE]; int n_uscite;

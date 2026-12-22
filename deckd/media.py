@@ -15,12 +15,17 @@ NOMI = {"ShairportSync": "AirPlay"}
 GIRO = {"None": "Playlist", "Playlist": "Track", "Track": "None"}
 
 
+
+
 class Lettori:
-    def __init__(self):
+    def __init__(self, tieni=lambda: 600):
+        """tieni(): secondi in cui un lettore in pausa o fermo resta nel pannello; 0 = sempre."""
+        self.tieni = tieni
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.scelto = None
         self.orologio = {}       # posizione stimata per i lettori che la lasciano a zero
         self.senza = set()       # (lettore, funzione) che il lettore accetta ma non esegue
+        self.suonava = {}        # lettore -> quando l'abbiamo visto suonare l'ultima volta
 
     def chiama(self, dest, ogg, iface, metodo, arg=None, tipo=None, ms=800):
         return self.bus.call_sync(dest, ogg, iface, metodo, arg, tipo, Gio.DBusCallFlags.NONE, ms, None)
@@ -42,7 +47,13 @@ class Lettori:
                 continue
             m, stato = p.get("Metadata") or {}, p.get("PlaybackStatus", "")
             titolo = m.get("xesam:title") or ""
-            if stato != "Playing" and not (titolo and stato == "Paused"):
+            ora = time.monotonic()
+            if stato == "Playing" or n not in self.suonava:   # visto per la prima volta: il conto parte adesso
+                self.suonava[n] = ora
+            # in pausa o fermo (shairport, quando metti pausa dall'iPhone): resta per il tempo scelto in Opzioni
+            t = self.tieni()
+            da_poco = not t or ora - self.suonava[n] < t
+            if stato != "Playing" and not (titolo and stato in ("Paused", "Stopped") and da_poco):
                 continue
             corto = n[len(PREF):].split(".")[0]
             artista = m.get("xesam:artist") or []

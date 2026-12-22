@@ -17,7 +17,7 @@
 #include <stdint.h>
 
 LV_FONT_DECLARE(f_r14); LV_FONT_DECLARE(f_r16); LV_FONT_DECLARE(f_r20); LV_FONT_DECLARE(f_s16); LV_FONT_DECLARE(f_s20);
-LV_FONT_DECLARE(f_s26); LV_FONT_DECLARE(f_b40); LV_FONT_DECLARE(f_b72);
+LV_FONT_DECLARE(f_s26); LV_FONT_DECLARE(f_b40); LV_FONT_DECLARE(f_b72); LV_FONT_DECLARE(f_b128);
 LV_FONT_DECLARE(i_22); LV_FONT_DECLARE(i_28); LV_FONT_DECLARE(i_40); LV_FONT_DECLARE(i_72); LV_FONT_DECLARE(i_56); LV_FONT_DECLARE(i_66); LV_FONT_DECLARE(i_88);
 
 #define C_BG1   0x0A0E17
@@ -486,8 +486,22 @@ static void imposta_sfondo(const char *k)
 
 /* ------------------------------------------------------------ navigazione */
 /* solo cio' che e' configurato: luci, server e IA dipendono da servizi che si possono non avere */
+/* chiave della pagina per Opzioni e deckd ("" = non si toglie dalla dock) */
+static const char *CHIAVE_PAG[N_PAGINE] = { "", "audio", "luci", "server", "pc", "app", "ia", "schermi", "" };
+
+static int nascosta(int p)
+{
+	if (!CHIAVE_PAG[p][0]) return 0;
+	const char *s = S.dock_nascoste, *k = CHIAVE_PAG[p];
+	size_t n = strlen(k);
+	for (const char *q = strstr(s, k); q; q = strstr(q + 1, k))
+		if ((q == s || q[-1] == ',') && (q[n] == ',' || !q[n])) return 1;
+	return 0;
+}
+
 static int configurata(int p)
 {
+	if (nascosta(p)) return 0;
 	return p == P_LUCI ? S.luci_conf : p == P_SERVER ? S.srv_conf : p == P_IA ? S.ia_conf : 1;
 }
 

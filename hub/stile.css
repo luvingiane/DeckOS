@@ -21,3 +21,5 @@ td.num,th.num { text-align:right } .grandi { display:grid; grid-template-columns
 pre { font:13px/1.5 ui-monospace,monospace; background:var(--f); border-radius:8px; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere }
 #esito { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--c2); border:1px solid var(--l); border-radius:12px; padding:12px 20px; max-width:90vw }
 details summary { cursor:pointer; color:var(--t2); padding:8px 0 }
+
+.anteprima { width: 100%; max-width: 512px; border-radius: 12px; display: block; margin: 8px 0 14px; }

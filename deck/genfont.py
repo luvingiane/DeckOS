@@ -11,7 +11,7 @@ lock desktop_windows computer sports_esports cast tune dark_mode light_mode ther
 power_settings_new memory storage schedule speed update hard_drive terminal album power wifi_off close developer_board
 deployed_code graphic_eq bolt arrow_upward database timer shuffle repeat repeat_one expand_more call call_end mic
 mic_off headphones headset_off logout backup shield sell arrow_downward warning mode_fan open_in_new menu chevron_right
-arrow_back bedtime smart_toy payments wifi_password pip_exit pip translate""".split()
+arrow_back bedtime smart_toy payments wifi_password pip_exit pip translate add remove image""".split()
 TESTO = "0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2022,0x2026,0x2192,0x00B0,0x00B7"
 
 punti = {}
@@ -36,6 +36,7 @@ for nome, f, size in (("f_r14", "Inter-Regular", 14), ("f_r16", "Inter-Regular",
                       ("f_s16", "Inter-SemiBold", 16), ("f_s20", "Inter-SemiBold", 20), ("f_s26", "Inter-SemiBold", 26),
                       ("f_b40", "Inter-Bold", 40), ("f_b72", "Inter-Bold", 72)):
     conv(f"fonts/{f}.ttf", TESTO, size, f"gen/{nome}.c")
+conv("fonts/Inter-Bold.ttf", "0x30-0x3A,0x2D", 128, "gen/f_b128.c")   # l'ora grande di Casa: solo cifre, due punti e trattino
 
 with open("icons.h", "w") as h:
     h.write("/* generato da genfont.py: Material Symbols Rounded, riempite */\n")

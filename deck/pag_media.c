@@ -73,6 +73,20 @@ static void su_media(lv_event_t *e)
 }
 static void su_muto(lv_event_t *e) { (void)e; S.muto = !S.muto; deck_comando("muto", "", "toggle"); ui_aggiorna(&S); }
 
+/* - e +: cinque punti alla volta */
+static void su_passo_vol(lv_event_t *e)
+{
+	int v = LV_MAX(0, LV_MIN(100, S.volume + (int)(intptr_t)lv_event_get_user_data(e)));
+	char t[8];
+	S.volume = v;
+	snprintf(t, sizeof t, "%d", v);
+	deck_comando("volume", "", t);
+	for (int i = 0; i < 2; i++) {
+		eroe_t *E = i ? &EA : &EC;
+		if (E->vol) { lv_slider_set_value(E->vol, v, LV_ANIM_OFF); lv_label_set_text_fmt(E->vol_l, "%d%%", v); }
+	}
+}
+
 static void su_volume(lv_event_t *e)
 {
 	lv_obj_t *s = lv_event_get_target(e);
@@ -328,11 +342,12 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_add_event_cb(E->vis, disegna_vis, LV_EVENT_DRAW_MAIN, E);
 
 	/* in alto: da dove arriva, volume e uscita */
-	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, stretto ? w : 320);
-	lv_obj_set_pos(E->fonte, MARGINE, stretto ? 84 : 34);     /* stretto: sotto al volume, che occupa la riga */
+	int largo_su = completo ? (stretto ? 430 : 540) : (stretto ? 330 : 440);   /* in Audio ci sono anche - e + */
+	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, LV_MIN(320, w - largo_su - 16));   /* sulla riga del volume */
+	lv_obj_set_pos(E->fonte, MARGINE, 34);
 	lv_obj_t *su = base(E->pan);
-	lv_obj_set_size(su, stretto ? 330 : 440, 56);
-	lv_obj_align(su, LV_ALIGN_TOP_LEFT, destra - (stretto ? 330 : 440), 16);
+	lv_obj_set_size(su, largo_su, 56);
+	lv_obj_align(su, LV_ALIGN_TOP_LEFT, destra - largo_su, 16);
 	lv_obj_set_flex_flow(su, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(su, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(su, 12, 0);
@@ -340,6 +355,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_t *m = segno(su, 52, 52, &i_28, ICO_VOLUME_UP, NULL);
 	lv_obj_add_event_cb(m, su_muto, LV_EVENT_CLICKED, NULL);
 	E->muto = lv_obj_get_child(m, 0);
+	if (completo) { lv_obj_t *b = segno(su, 48, 52, &i_28, ICO_REMOVE, NULL); lv_obj_add_event_cb(b, su_passo_vol, LV_EVENT_CLICKED, (void *)(intptr_t)-5); }
 	E->vol = lv_slider_create(su);
 	lv_obj_set_size(E->vol, stretto ? 120 : 220, 10);
 	stile_cursore(E->vol);
@@ -347,6 +363,7 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_add_event_cb(E->vol, su_volume, LV_EVENT_VALUE_CHANGED, NULL);
 	lv_obj_add_event_cb(E->vol, su_volume, LV_EVENT_RELEASED, NULL);
 	lv_obj_set_ext_click_area(E->vol, 22);
+	if (completo) { lv_obj_t *b = segno(su, 48, 52, &i_28, ICO_ADD, NULL); lv_obj_add_event_cb(b, su_passo_vol, LV_EVENT_CLICKED, (void *)(intptr_t)5); }
 	E->vol_l = etichetta(su, &f_s16, 0xD3DBE8, "");
 	lv_obj_set_width(E->vol_l, 50);
 	lv_obj_set_style_text_align(E->vol_l, LV_TEXT_ALIGN_RIGHT, 0);
@@ -356,8 +373,8 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 
 	/* titolo e artista poggiano sulla riga di avanzamento */
 	lv_obj_t *col = base(E->pan);
-	lv_obj_set_size(col, w, linea - (stretto ? 110 : 74) - 14);
-	lv_obj_set_pos(col, MARGINE, stretto ? 110 : 74);
+	lv_obj_set_size(col, w, linea - 74 - 14);
+	lv_obj_set_pos(col, MARGINE, 74);
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(col, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_style_pad_row(col, 2, 0);
@@ -370,11 +387,18 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	E->rim = etichetta(E->pan, &f_s16, 0xD3DBE8, "");
 	lv_obj_align(E->rim, LV_ALIGN_TOP_RIGHT, destra - 1024, linea + 14);
 
-	/* quando tace: l'ora */
-	E->ora = etichetta(E->pan, &f_b72, C_TXT, "");
-	lv_obj_set_pos(E->ora, MARGINE, grande ? 210 : 110);
-	E->data = etichetta(E->pan, &f_r20, C_TXT2, "");
-	lv_obj_set_pos(E->data, MARGINE + 4, grande ? 298 : 198);
+	/* quando tace: l'ora. In Casa a griglia grande, in basso a sinistra: lo spazio e' tutto suo */
+	int angolo = grande && !completo;
+	E->ora = etichetta(E->pan, angolo ? &f_b128 : &f_b72, C_TXT, "");
+	E->data = etichetta(E->pan, angolo ? &f_s26 : &f_r20, C_TXT2, "");
+	if (angolo) {   /* la data poggia sul margine in basso (14, come i riquadri), l'ora subito sopra */
+		int fondo = 600 - 14 - lv_font_get_line_height(&f_s26);
+		lv_obj_set_pos(E->data, MARGINE, fondo);
+		lv_obj_set_pos(E->ora, MARGINE - 6, fondo - 16 - lv_font_get_line_height(&f_b128));
+	} else {
+		lv_obj_set_pos(E->ora, MARGINE, grande ? 210 : 110);
+		lv_obj_set_pos(E->data, MARGINE + 4, grande ? 298 : 198);
+	}
 
 	/* in Casa solo play/pausa, accanto al titolo; il resto del pannello porta alla pagina Audio */
 	if (!completo) {
@@ -476,7 +500,7 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 	mostra(E->ora, !c_e && !g && !pip); mostra(E->data, !c_e && !g && !pip);
 	if (E == &EC) mostra(gioco_box, g);
 	mostra(E->comandi, c_e);
-	mostra(E->barra_vol, pc);
+	mostra(E->barra_vol, pc && S.desktop);      /* un Pi o un server non hanno volume da toccare */
 	mostra(E->uscita, S.n_uscite > 0);
 	if (c_e || g) {
 		if (g) testo_fmt(E->fonte, S.gioco_amici[0] ? "In gioco · anche %s" : "In gioco%s", S.gioco_amici);

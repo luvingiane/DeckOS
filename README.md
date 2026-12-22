@@ -23,7 +23,8 @@ pixels the box shows.
 | **AI** | Claude Code and Codex usage at list price, remaining plan limits, jobs from agent-dashboard. |
 | **Wi-Fi** | Network list, password keyboard, saved networks. |
 | **Home** | The player with four tiles in a row below it, or with four or six tiles in a grid next to the cover. Each tile shows a page, an app, a light or a VM. |
-| **Settings** | Tile layout and contents, Wi-Fi, connection, audio output names, screen timeout, language. |
+| **Settings** | Tile layout and contents, when Home goes back to the clock after a pause, which pages stay in the dock, Wi-Fi, connection, audio output names, screen timeout, wallpaper, language. |
+| **Wallpaper** | Uploaded in the casa-hub page (Box tab), resized in the browser; every `deckd` prepares it for the box, shown when nothing is playing. |
 | **Language** | Italian or English, in Settings. |
 
 <p>

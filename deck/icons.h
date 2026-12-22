@@ -85,6 +85,9 @@
 #define ICO_PIP_EXIT ""
 #define ICO_PIP ""
 #define ICO_TRANSLATE ""
+#define ICO_ADD ""
+#define ICO_REMOVE ""
+#define ICO_IMAGE ""
 #ifdef ICO_TABELLA
 static const struct { const char *nome, *ico; } ICO_NOMI[] = {
 	{ "home", ICO_HOME },
@@ -173,5 +176,8 @@ static const struct { const char *nome, *ico; } ICO_NOMI[] = {
 	{ "pip_exit", ICO_PIP_EXIT },
 	{ "pip", ICO_PIP },
 	{ "translate", ICO_TRANSLATE },
+	{ "add", ICO_ADD },
+	{ "remove", ICO_REMOVE },
+	{ "image", ICO_IMAGE },
 };
 #endif
