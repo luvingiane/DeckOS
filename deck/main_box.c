@@ -24,6 +24,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "sha256.h"
+
 #define SERVER_IP "192.168.7.1"
 #define SERVER_PORTA 8765
 #define BL "/sys/class/backlight/backlight/"
@@ -33,6 +35,10 @@ static int sock = -1;
 static uint32_t ultimo_dato, prossimo_tentativo;
 static int schermo_spento, lum_attuale = -1;
 static int dillo_schermo;      /* deckd manda lo spettro solo a schermo acceso */
+/* collegamento: prima il cavo (192.168.7.1), poi i deckd raggiungibili dal WiFi (riga DECKD, in /tmp/deck.indirizzi) */
+static int su_wifi, candidato, forza_wifi;
+static char ip_locale[24] = "192.168.7.2";
+static uint32_t prova_cavo;
 static lv_obj_t *velo;   /* copre lo schermo spento: il primo tocco riaccende e non preme niente */
 
 static uint32_t tick_ms(void)
@@ -107,6 +113,70 @@ void deck_comando(const char *az, const char *id, const char *val)
 /* ------------------------------------------------------------ collegamento */
 static void video_via(void);
 
+/* chiave e indirizzi arrivano solo dal cavo: restano in RAM (in futuro sulla SD), file leggibili solo da root */
+static void salva_file(const char *p, const char *t)
+{
+	char tmp[64];
+	snprintf(tmp, sizeof tmp, "%s.n", p);
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0) return;
+	ssize_t k = write(fd, t, strlen(t));
+	close(fd);
+	if (k == (ssize_t)strlen(t)) rename(tmp, p);
+}
+
+void proto_chiave(const char *hex) { if (strlen(hex) == 64) salva_file("/tmp/deck.chiave", hex); }
+void proto_indirizzi(const char *lista) { salva_file("/tmp/deck.indirizzi", lista); }
+
+/* dal WiFi deckd chiede di dimostrare la chiave: HMAC-SHA256(chiave, numero) */
+void proto_sfida(const char *numero)
+{
+	char hex[80] = "", riga[96];
+	uint8_t k[32], h[32];
+	FILE *f = fopen("/tmp/deck.chiave", "r");
+	if (!f || !fgets(hex, sizeof hex, f) || strlen(hex) < 64) { if (f) fclose(f); return; }
+	fclose(f);
+	for (int i = 0; i < 32; i++) { unsigned x; sscanf(hex + 2 * i, "%2x", &x); k[i] = (uint8_t)x; }
+	hmac_sha256(k, 32, numero, strlen(numero), h);
+	int n = snprintf(riga, sizeof riga, "RISPOSTA\t");
+	for (int i = 0; i < 32; i++) n += snprintf(riga + n, sizeof riga - n, "%02x", h[i]);
+	snprintf(riga + n, sizeof riga - n, "\n");
+	invia(riga);
+	memset(k, 0, sizeof k);
+	dillo_schermo = 1;
+}
+
+/* un collegamento TCP con attesa breve: -1 se non risponde */
+static int collega(const char *ip, int porta)
+{
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(porta) };
+	if (fd < 0 || inet_pton(AF_INET, ip, &a.sin_addr) != 1) { if (fd >= 0) close(fd); return -1; }
+	struct timeval tv = { 0, 300000 };
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+	if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) { close(fd); return -1; }
+	return fd;
+}
+
+/* il candidato i: 0 = cavo, poi gli indirizzi "ip:porta" del file; 0 se non c'e' */
+static int indirizzo(int i, char *ip, int *porta)
+{
+	if (i == 0) { snprintf(ip, 24, "%s", SERVER_IP); *porta = SERVER_PORTA; return 1; }
+	char l[512] = "";
+	FILE *f = fopen("/tmp/deck.indirizzi", "r");
+	if (!f) return 0;
+	if (!fgets(l, sizeof l, f)) l[0] = 0;
+	fclose(f);
+	char *p = l;
+	for (int k = 1; p && *p; k++) {
+		char *v = strchr(p, ',');
+		if (v) *v++ = 0;
+		if (k == i) return sscanf(p, "%23[0-9.]:%d", ip, porta) == 2;
+		p = v;
+	}
+	return 0;
+}
+
 void proto_istantanea(const stato_t *n)
 {
 	if (n->lingua[0] && strcmp(n->lingua, lingua_attuale())) {
@@ -118,6 +188,8 @@ void proto_istantanea(const stato_t *n)
 	}
 	int lum_prima = S.lum_box;
 	S = *n;
+	S.wifi = su_wifi;
+	snprintf(S.ip_box, sizeof S.ip_box, "%s", ip_locale);
 	if (S.lum_box != lum_prima && !schermo_spento) scrivi_lum(S.lum_box);
 	ui_aggiorna(&S);
 	ultimo_dato = tick_ms();
@@ -135,15 +207,40 @@ static void rete(void)
 	static char buf[65536];
 	uint32_t ora = tick_ms();
 	if (sock < 0 && ora >= prossimo_tentativo) {
-		prossimo_tentativo = ora + 2000;
-		sock = socket(AF_INET, SOCK_STREAM, 0);
-		struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(SERVER_PORTA) };
-		inet_pton(AF_INET, SERVER_IP, &a.sin_addr);
-		struct timeval tv = { 0, 300000 };
-		setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-		if (connect(sock, (struct sockaddr *)&a, sizeof a) < 0) { close(sock); sock = -1; }
-		else { fcntl(sock, F_SETFL, O_NONBLOCK); proto_azzera(); ultimo_dato = ora; dillo_schermo = 1; }
+		/* un candidato per giro: il cavo, poi i deckd in WiFi, poi di nuovo il cavo */
+		char ip[24];
+		int porta, fd = -1;
+		if (!indirizzo(candidato, ip, &porta)) candidato = 0, indirizzo(0, ip, &porta);
+		if (!(candidato == 0 && forza_wifi)) fd = collega(ip, porta);
+		if (fd >= 0) {
+			sock = fd;
+			su_wifi = candidato > 0;
+			struct sockaddr_in me;
+			socklen_t l = sizeof me;
+			if (!getsockname(fd, (struct sockaddr *)&me, &l)) inet_ntop(AF_INET, &me.sin_addr, ip_locale, sizeof ip_locale);
+			fcntl(sock, F_SETFL, O_NONBLOCK); proto_azzera(); ultimo_dato = ora;
+			dillo_schermo = !su_wifi;   /* in WiFi la prima riga dev'essere la risposta alla sfida */
+			candidato = 0;
+			prova_cavo = ora + 10000;
+		} else {
+			candidato++;
+			prossimo_tentativo = ora + (candidato == 1 ? 1000 : 300);   /* il giro dei WiFi e' svelto, poi si riparte dal cavo */
+		}
 	}
+	/* in WiFi: appena il cavo risponde si torna li' (piu' veloce, e il video passa solo da li') */
+	if (sock >= 0 && su_wifi && !forza_wifi && ora >= prova_cavo) {
+		prova_cavo = ora + 10000;
+		int fd = collega(SERVER_IP, SERVER_PORTA);
+		if (fd >= 0) {
+			scollega();
+			sock = fd;
+			su_wifi = 0;
+			snprintf(ip_locale, sizeof ip_locale, "192.168.7.2");
+			fcntl(sock, F_SETFL, O_NONBLOCK); proto_azzera(); ultimo_dato = ora; dillo_schermo = 1;
+		}
+	}
+	/* niente dati da 6 s (deckd scrive almeno ogni secondo): il collegamento e' morto, si cerca un altro */
+	if (sock >= 0 && ora - ultimo_dato > 6000) scollega();
 	if (dillo_schermo && sock >= 0) { dillo_schermo = 0; invia(schermo_spento ? "C\tschermo\t\t0\n" : "C\tschermo\t\t1\n"); }
 	/* al massimo ~4 MB per giro: l'interfaccia resta reattiva mentre arriva uno sfondo */
 	for (int giri = 0; sock >= 0 && giri < 64; giri++) {
@@ -464,6 +561,8 @@ static void comando_debug(void)
 		else if (!strncmp(b, "solo", 4)) ui_video_prova_solo();
 		else if (sscanf(b, "video %63s", k) == 1) { if (k[0] == '{') ui_video_apri(k); else ui_video_chiudi(); }
 		else if (sscanf(b, "apri %63s", k) == 1) ui_finestra_apri(k, "");
+		else if (!strncmp(b, "rete wifi", 9)) { forza_wifi = 1; scollega(); }   /* prova del WiFi col cavo attaccato */
+		else if (!strncmp(b, "rete cavo", 9)) { forza_wifi = 0; scollega(); }
 	}
 	fclose(f);
 	unlink("/tmp/deck.cmd");

@@ -32,6 +32,9 @@ void deck_comando(const char *a, const char *i, const char *v) { if (!ui_wifi_co
 void proto_istantanea(const stato_t *n) { S = *n; ricevuta = 1; }
 
 void deck_sveglia(void) { }
+void proto_chiave(const char *h) { (void)h; }
+void proto_indirizzi(const char *l) { (void)l; }
+void proto_sfida(const char *n) { (void)n; }
 static void avanza(int ms) { for (int i = 0; i < ms; i += 10) { t_ms += 10; lv_timer_handler(); } }
 
 /* col video sotto: fonde come fa l'hardware. SOTTO = file con 1024x576 pixel BGRA */

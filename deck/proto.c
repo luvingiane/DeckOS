@@ -148,6 +148,10 @@ static void riga_ricevuta(char *r)
 	}
 	if (!strcmp(c[0], "BEGIN")) { memset(N, 0, sizeof *N); return; }
 	if (!strcmp(c[0], "END")) { N->collegato = 1; copia(N->ip_box, sizeof N->ip_box, "192.168.7.2"); proto_istantanea(N); return; }
+	/* prima delle finestre: anche DECKD comincia per D */
+	if (!strcmp(c[0], "CHIAVE") && n >= 2) { proto_chiave(c[1]); return; }
+	if (!strcmp(c[0], "DECKD") && n >= 2) { proto_indirizzi(c[1]); return; }
+	if (!strcmp(c[0], "SFIDA") && n >= 2) { proto_sfida(c[1]); return; }
 	if (c[0][0] == 'D') { ui_finestra_riga(c, n); return; }
 	if (!strcmp(c[0], "WIFI") && n >= 3) { ui_wifi_ricorda(c[1], c[2]); return; }
 	if (!strcmp(c[0], "W") && n >= 2) { ui_video_apri(c[1]); return; }

@@ -70,8 +70,10 @@ Lo uso ogni giorno sulla scrivania, con questi limiti:
 - **Per il FEL serve una microSD** con un'immagine che mandi il ROM in FEL (io uso un `sd_fel_switcher.bin` da 16 KiB
   scritto a 8 KiB). Non ne conosco l'origine, quindi non è nel repo. Resetta il PHY USB, azzera il segnale FEL
   nell'RTC e salta all'ingresso FEL del ROM a `0x20`.
-- **Il Wi-Fi funziona** (ricerca, collegamento, DHCP, reti salvate), ma il pannello parla ancora con `deckd` via USB.
-  Il collegamento autenticato via Wi-Fi è il prossimo passo.
+- **Il Wi-Fi** fa ricerca, collegamento, DHCP e reti salvate, e il pannello ci passa quando manca il cavo USB (circa 8
+  secondi per cambiare, meno di 10 per tornare al cavo). In Wi-Fi il box dimostra una chiave ricevuta dal cavo (sfida
+  HMAC-SHA256). Il video in PiP vuole ancora il cavo. Finché il box parte solo dal PC, il Wi-Fi tiene vivo un box acceso
+  ma non lo avvia.
 - **OpenSBI** c'è solo come binario (`box/prebuilt/fw_jump.bin`, v1.9, BSD-2-Clause). Contiene una modifica che lo fa
   partire senza UART; quella patch è andata persa e va rifatta. Il file di piattaforma con l'accensione delle cache è
   `box/opensbi-sun20i-d1.c`.

@@ -9,9 +9,12 @@ Le immagini (copertine, sfondo, logo e icone) si preparano qui con Pillow: vedi 
 """
 import asyncio
 import hashlib
+import hmac
+import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -767,19 +770,52 @@ class Deck(Casa):
         righe.append("END")
         return b"".join(blocchi) + ("\n".join(righe) + "\n").encode()
 
+    def chiave_box(self):
+        """Chiave del box (32 byte, esadecimale): passa solo sul cavo; dal WiFi il box la dimostra con la sfida."""
+        if not re.fullmatch(r"[0-9a-f]{64}", self.c.get("box_chiave", "")):
+            self.c["box_chiave"] = secrets.token_hex(32)
+            salva_config(self.c)
+        return self.c["box_chiave"]
+
+    def indirizzi_box(self):
+        """Dove il box cerca questo deckd senza cavo: gli IPv4 di casa di questo PC, poi i ripieghi (box_ripieghi)."""
+        rc, out = esegui(["ip", "-4", "-o", "addr", "show", "scope", "global"])
+        tailscale = ipaddress.ip_network("100.64.0.0/10")
+        ip = [x.split()[3].split("/")[0] for x in out.splitlines()] if rc == 0 else []
+        ip = [x for x in ip if not x.startswith("192.168.7.") and ipaddress.ip_address(x) not in tailscale]
+        return [f"{x}:{PORTA}" for x in ip] + [str(x) for x in self.c.get("box_ripieghi", [])]
+
+    async def sfida(self, r, w, peer):
+        """Chi arriva senza cavo deve dimostrare la chiave del box: HMAC-SHA256 di un numero mai usato."""
+        n = secrets.token_hex(16)
+        w.write(f"SFIDA\t{n}\n".encode())
+        try:
+            riga = (await asyncio.wait_for(r.readline(), 5)).decode(errors="replace").strip().split("\t")
+        except (asyncio.TimeoutError, OSError):
+            riga = []
+        atteso = hmac.new(bytes.fromhex(self.chiave_box()), n.encode(), hashlib.sha256).hexdigest()
+        if len(riga) == 2 and riga[0] == "RISPOSTA" and hmac.compare_digest(riga[1], atteso):
+            return True
+        log("box rifiutato da", peer)
+        return False
+
     async def cliente(self, r, w):
         peer = w.get_extra_info("peername")[0]
-        if not (peer.startswith("192.168.7.") or peer == "127.0.0.1"):
+        cavo = peer.startswith("192.168.7.") or peer == "127.0.0.1"
+        if not cavo and not await self.sfida(r, w, peer):
             w.close()
             return
         log("box collegato da", peer)
         self.ultimo_collegamento = time.time()
         self.avvii_falliti = 0
-        async def manda_reti():   # le password delle reti solo sul cavo, mai in rete
+
+        async def manda_al_cavo():   # chiave, indirizzi e password delle reti solo sul cavo, mai in rete
+            dove = await asyncio.to_thread(self.indirizzi_box)
+            w.write(f"CHIAVE\t{self.chiave_box()}\nDECKD\t{','.join(dove)}\n".encode())
             reti = await asyncio.to_thread(self.wifi_rete)
             w.write("".join(f"WIFI\t{pulisci(x['ssid'])}\t{pulisci(x['password'])}\n" for x in reti).encode())
         if peer.startswith("192.168.7."):
-            self.tieni_reti = asyncio.create_task(manda_reti())
+            self.tieni_reti = asyncio.create_task(manda_al_cavo())
 
         inviate, qui = set(), object()
         self.box_schermo[qui] = True

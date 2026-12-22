@@ -10,8 +10,9 @@ echo "INIT: avvio" > $K
 
 # watchdog armato da deckd al caricamento.
 # Mai collegato dall'avvio: dopo 75 s reinizializzo la USB, dopo 180 s lascio scattare il watchdog (FEL, deckd ricarica).
-# Collegato almeno una volta: il box resta acceso anche se il PC si spegne; ritento la USB ogni 2 minuti.
-collegato() { grep -q "0107A8C0:223D 01" /proc/net/tcp 2>/dev/null; }
+# Collegato almeno una volta: il box resta acceso anche se il PC si spegne; senza nessun deckd ritento la USB ogni 2 minuti.
+# collegato a un deckd (porta 8765, 0x223D), dal cavo o dal WiFi
+collegato() { awk '$3 ~ /:223D$/ && $4 == "01" { t = 1 } END { exit !t }' /proc/net/tcp 2>/dev/null; }
 riavvia_usb() {
 	echo "INIT: nessun collegamento, reinizializzo USB e PHY" > $K
 	echo 4100000.usb > /sys/bus/platform/drivers/musb-sunxi/unbind 2>/dev/null

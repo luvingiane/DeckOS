@@ -71,8 +71,10 @@ It runs every day on a desk, with these limits:
 - **FEL needs a microSD** with an image that sends the boot ROM to FEL (I use a 16 KiB `sd_fel_switcher.bin` written at
   8 KiB). Its origin is unknown, so it is not in this repo. It resets the USB PHY, clears the RTC FEL flag and jumps
   to the BROM FEL entry at `0x20`.
-- **Wi-Fi works** (scan, connect, DHCP, saved networks), but the panel still reaches `deckd` over USB. The
-  authenticated Wi-Fi link is next.
+- **Wi-Fi** covers scan, connect, DHCP and saved networks, and the panel falls back to it when the USB cable is gone
+  (about 8 seconds to switch, back to the cable within 10). Over Wi-Fi the box proves a key it received over the cable
+  (HMAC-SHA256 challenge). The PiP video still needs the cable. Since the box only boots from the PC, Wi-Fi keeps a
+  running box alive but cannot start it.
 - **OpenSBI** is provided as a binary (`box/prebuilt/fw_jump.bin`, v1.9, BSD-2-Clause). It contains a change that lets
   it start without a UART; that source patch was lost and has to be redone. The platform file with the cache setup is
   in `box/opensbi-sun20i-d1.c`.
