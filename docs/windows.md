@@ -13,7 +13,11 @@ Stesso protocollo e stesso hub del deckd Linux; sul PC cambiano solo i moduli ch
 - App web 1:1 (`docs/app-web.md`): leonidual compare nella pagina App del box mentre gira il gioco; serve Edge (c'e' sempre) o Chrome.
 - Pannello del gioco (`deckd/prestazioni.py`): giochi Steam riconosciuti dal registro dell'utente; fotogrammi da leonidual.
 - Il box prende 192.168.7.1 per il PC via DHCP sulla scheda NCM: nessun IP da impostare.
-- Non ancora: Discord (il plugin usa un socket Unix), finestre e PiP del desktop.
+- Discord: il plugin Vencord CasaDeck si collega a deckd sulla named pipe `\\.\pipe\casa-deck-discord` (niente porte).
+  Serve Vencord installato col suo installer; poi `strumenti\discord-win.ps1 -Da <dist>` copia la build (la stessa di Linux,
+  `strumenti/discord.sh compila`) in `%APPDATA%\Vencord\dist` con copia di
+  riserva, e si riavvia Discord. `-Ripristina` torna indietro.
+- Non ancora: finestre e PiP del desktop, messaggi di Telegram e WhatsApp.
 - Pagine nuove (23/12), da provare su Windows: Giochi (libreria dal registro, obiettivi con lo Steam ID dell'account usato
   per ultimo), Schermi (monitor via `monitorcontrol`, DDC/CI), Podcast (serve `mpv` nel PATH, per esempio da scoop o winget,
   sempre come utente; le iscrizioni arrivano dall'hub, che le conserva da quando il deckd di Linux le ha pubblicate),

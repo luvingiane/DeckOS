@@ -172,8 +172,7 @@ def copertina(dati, gioco=False):
     if gioco:
         r = min(im.width / GIOCO_W, im.height / ARTE)
         w, h = GIOCO_W * r, ARTE * r
-        # le immagini di Steam sono 21:9 o 32:9 col logo a sinistra: si tiene la parte destra, dove stanno i personaggi
-        q = im.crop((round(im.width - w), round((im.height - h) / 2), im.width, round((im.height + h) / 2)))
+        q = im.crop((round((im.width - w) / 2), round((im.height - h) / 2), round((im.width + w) / 2), round((im.height + h) / 2)))
     acc = accento(q)
     # le copertine chiare si abbassano: sopra ci va testo bianco
     media = float(np.asarray(q.convert("L").resize((32, 32))).mean())

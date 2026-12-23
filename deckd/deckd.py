@@ -45,6 +45,7 @@ import pc
 WIN = sys.platform == "win32"
 if WIN:
     import win          # il ramo Windows: media SMTC, volume WASAPI, psutil. Gira come utente, senza desktop Linux
+    import voce         # Discord: il plugin CasaDeck si collega a una named pipe
     try:
         import gta      # il gioco (facoltativo): riquadro, prestazioni, secondo schermo
     except ImportError:
@@ -215,6 +216,7 @@ class Deck(Casa):
             self.lettori = self.spettro = self.finestre = self.voce = SenzaDesktop()
             if WIN:
                 self.lettori, self.volume_win = win.Lettori(lambda: self.c.get("pausa_s", 600)), win.Volume()
+                self.voce = voce.Discord(self.novita)
             elif "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
                 # di solito sul bus di sistema; se shairport gira come servizio dell'utente, su quello di sessione
                 for sistema in (True, False):
@@ -557,9 +559,13 @@ class Deck(Casa):
 
     def metti_img(self, k, im):
         if k not in self.img:
-            if len(self.img) > 140:      # 30 copertine dei giochi, loghi, icone
-                for vecchia in [x for x in self.img if x[0] not in "hs"][:20]:
-                    del self.img[vecchia]
+            # al massimo 120 MB di immagini pronte (il servizio ha 350 di solito e 500 al massimo): via le piu' vecchie,
+            # tranne copertina e sfondo di quello che suona ("h", "s")
+            tot = sum(len(v[3]) for v in self.img.values())
+            for vecchia in [x for x in self.img if x[0] not in "hs"]:
+                if tot < 120 << 20:
+                    break
+                tot -= len(self.img.pop(vecchia)[3])
             self.img[k] = (im.width, im.height, "A", immagini.bgra(im))
 
     def monitor(self):
@@ -1041,10 +1047,13 @@ class Deck(Casa):
                 if fatti:
                     r.append(("DS", "Ultimi obiettivi"))
                     r += [("DR", x.get("name") or x.get("apiname", ""), giochi.quando(x.get("unlocktime"))) for x in fatti[:6]]
-            try:
-                nz = giochi.notizie(g["id"])
-            except Exception:
-                nz = []
+            c = self.__dict__.setdefault("notizie_cache", {})
+            if g["id"] not in c or time.time() - c[g["id"]][0] > 600:     # la pagina si rilegge ogni 3 s
+                try:
+                    c[g["id"]] = (time.time(), giochi.notizie(g["id"]))
+                except Exception:
+                    c[g["id"]] = (time.time(), [])
+            nz = c[g["id"]][1]
             if nz:
                 r.append(("DS", "Notizie"))
                 r += [("DR", time.strftime("%d/%m/%Y", time.localtime(t)), titolo) for t, titolo in nz]
@@ -1090,8 +1099,15 @@ class Deck(Casa):
             try:
                 from PIL import Image, ImageOps
                 import io
+                f = Path.home() / ".cache/casa-deck/img" / (k + ".png")      # sopravvive ai riavvii: niente da riscaricare
+                if f.exists():
+                    self.metti_img(k, Image.open(f).convert("RGBA"))
+                    return k
                 dati = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "casa-deck"}), timeout=10).read()
-                self.metti_img(k, ImageOps.fit(Image.open(io.BytesIO(dati)).convert("RGBA"), (lato, lato), Image.LANCZOS))
+                im = ImageOps.fit(Image.open(io.BytesIO(dati)).convert("RGBA"), (lato, lato), Image.LANCZOS)
+                f.parent.mkdir(parents=True, exist_ok=True)
+                im.save(f)
+                self.metti_img(k, im)
             except Exception as e:
                 log("immagine:", e)
                 return ""
@@ -1655,6 +1671,10 @@ class Deck(Casa):
                         log("finestra", k, repr(e))
                         righe = [("DE", "Dati non disponibili")]
                     if aperta["k"] == k:
+                        for ki in [x for x in getattr(self, "img_fin", []) if x and x not in inviate and x in self.img]:
+                            larg, alt, fmt, px = self.img[ki]       # le copertine prima delle righe: niente segnaposto
+                            w.write(f"IMG\t{ki}\t{larg}\t{alt}\t{len(px)}\t{fmt}\n".encode() + px)
+                            inviate.add(ki)
                         w.write(("\n".join("\t".join(pulisci(x) for x in t) for t in righe) + "\nDF\t" + k + "\n").encode())
                         await w.drain()
                 try:
@@ -1895,7 +1915,14 @@ class Deck(Casa):
         if not SCHERMO:
             w.write(struct.pack("<I", 0))
             return
-        await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log, riga)
+        wid, _, pieno = riga.partition("\t")
+        f = self.finestre.trova(wid)
+        prima = await asyncio.to_thread(self.finestre.adatta, wid) if pieno == "1" and f and not f["pip"] else None   # "Guarda sul deck"
+        try:
+            await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log, riga)
+        finally:
+            if prima:
+                await asyncio.to_thread(self.finestre.rimetti, wid, prima)
 
     async def avvia(self):
         comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60), self.ciclo(self.app_web.pulisci, 30), self.ciclo(self.widget_aggiorna, 300)]
@@ -1907,7 +1934,7 @@ class Deck(Casa):
             vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)   # le app web anche qui (Windows)
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
             await asyncio.gather(*comuni, srv.serve_forever(), vid.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
-                                 self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3), self.ciclo(self.monitor, 30)] if WIN else []))
+                                 self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3), self.ciclo(self.monitor, 30), self.voce.ascolta()] if WIN else []))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)

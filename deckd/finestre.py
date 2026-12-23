@@ -40,6 +40,11 @@ manda();
 
 
 DAVANTI = "w.minimized = false; workspace.activeWindow = w; "
+# i browser: la famiglia di Firefox apre il PiP con Ctrl+Maiusc+]; quella di Chromium non ha una scorciatoia
+FIREFOX = r"zen|firefox|librewolf|waterfox|floorp|mullvad"
+CHROMIUM = r"chrom|brave|vivaldi|edge|opera|thorium"
+# l'area utile dello schermo della finestra (senza pannelli)
+AREA = "var a = workspace.clientArea(KWin.MaximizeArea, w.output || workspace.activeScreen, workspace.currentDesktop); "
 GESTI = {"attiva": DAVANTI, "chiudi": "w.closeWindow();", "riduci": "w.minimized = true;", "ingrandisci": DAVANTI + "w.setMaximize(true, true);",
          "sinistra": DAVANTI + "workspace.slotWindowQuickTileLeft();", "destra": DAVANTI + "workspace.slotWindowQuickTileRight();",
          "schermo": "var s = workspace.screens; workspace.sendClientToScreen(w, s[(s.indexOf(w.output) + 1) % s.length]);"}
@@ -142,11 +147,36 @@ class Finestre:
     def del_video(self, titolo):
         """La finestra del browser col video: quella che ne porta il titolo, o l'unica aperta se nel titolo non dice niente."""
         t = titolo.strip()
-        b = [w for w in self.elenco if not w["pip"] and re.search(r"zen|firefox|librewolf|waterfox", w["classe"] + w["app"], re.I)]
+        b = [w for w in self.elenco if not w["pip"] and re.search(FIREFOX + "|" + CHROMIUM, w["classe"] + w["app"], re.I)]
         return next((w for w in b if t and t in w["titolo"]), b[0] if t and len(b) == 1 and b[0]["titolo"] in ("Zen Browser", "Mozilla Firefox") else None)
+
+    def riporta_pip(self):
+        """Il PiP fuori dallo schermo (il browser ricorda dov'era, magari su un monitor che non c'e' piu'): in basso a destra."""
+        for p in [x for x in self.elenco if x["pip"]]:
+            self.chiedi(p["id"], AREA + "var g = w.frameGeometry;"
+                        "if (g.x < a.x || g.y < a.y || g.x + g.width > a.x + a.width || g.y + g.height > a.y + a.height) {"
+                        " var W = Math.min(g.width, Math.round(a.width / 3)), H = Math.round(W * g.height / g.width);"
+                        " w.frameGeometry = { x: a.x + a.width - W - 24, y: a.y + a.height - H - 24, width: W, height: H }; r = 1; }")
+
+    def adatta(self, wid):
+        """Per guardarla sul deck: la finestra con le proporzioni del box (1024x600), 1280x750 se ci sta, al centro del suo
+        schermo. Torna come era prima (x, y, larghezza, altezza, ingrandita), per rimetterla."""
+        return self.chiedi(wid, AREA + "var g = w.frameGeometry, max = g.width >= a.width && g.height >= a.height;"
+                           "var W = Math.min(1280, a.width), H = Math.round(W * 600 / 1024);"
+                           "if (H > a.height) { H = a.height; W = Math.round(H * 1024 / 600); }"
+                           "r = [g.x, g.y, g.width, g.height, max];"
+                           "if (max) w.setMaximize(false, false);"
+                           "w.frameGeometry = { x: a.x + Math.round((a.width - W) / 2), y: a.y + Math.round((a.height - H) / 2), width: W, height: H };")
+
+    def rimetti(self, wid, g):
+        if g and len(g) == 5:
+            self.chiedi(wid, "w.setMaximize(true, true);" if g[4] else
+                        "w.frameGeometry = { x: %d, y: %d, width: %d, height: %d };" % tuple(int(x) for x in g[:4]))
 
     def apri_pip(self, w, programma, ambiente):
         """La scorciatoia vale per la finestra attiva: si porta davanti il browser un attimo, si preme, e si rimette chi c'era."""
+        if not re.search(FIREFOX, w["classe"] + w["app"], re.I):
+            return "Questo browser non ha una scorciatoia per il PiP: aprilo dal video"
         prima = next((x for x in self.elenco if x["attiva"]), None)
         self.chiedi(w["id"], "w.minimized = false; workspace.activeWindow = w;")
         for _ in range(20):
@@ -165,6 +195,8 @@ class Finestre:
                 break
             time.sleep(0.1)
         ok = any(x["pip"] for x in self.elenco)
+        if ok:
+            self.riporta_pip()
         if prima and prima["id"] != w["id"]:
             self.chiedi(prima["id"], "workspace.activeWindow = w;")
         return None if ok else "Il PiP non si apre: serve la scheda del video davanti"

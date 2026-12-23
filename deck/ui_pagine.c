@@ -942,6 +942,9 @@ void ui_crea(void)
 	lv_obj_add_event_cb(ap_mod_btn, su_ap_mod, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_flag(ap_mod_btn, LV_OBJ_FLAG_HIDDEN);
 	dett_via = tondo(scr, 48, &i_28, ICO_ARROW_BACK, su_dett_via);
+	dett_img = lv_image_create(scr);
+	lv_obj_set_y(dett_img, 16);
+	lv_obj_add_flag(dett_img, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_set_pos(dett_via, PAG_X, 14);
 	lv_obj_add_flag(dett_via, LV_OBJ_FLAG_HIDDEN);
 	avviso = base(scr);

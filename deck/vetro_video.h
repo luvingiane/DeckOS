@@ -54,8 +54,8 @@ static void vv_piano(uint8_t *p, int w, int h, int passo, const vv_zona_t *z, in
 /* zone in coordinate dello schermo largo sw x sh su cui il fotogramma w x h e' disteso */
 static void vetro_video(uint8_t *y, uint8_t *u, uint8_t *v, int w, int h, int sw, int sh, const vv_zona_t *z, int n)
 {
-	vv_zona_t a[8], b[8];
-	if (n > 8) n = 8;
+	vv_zona_t a[12], b[12];              /* dock, 8 riquadri (2x4), chiamata e gioco */
+	if (n > 12) n = 12;
 	for (int i = 0; i < n; i++) {
 		a[i] = (vv_zona_t){ z[i].x1 * w / sw, z[i].y1 * h / sh, (z[i].x2 + 1) * w / sw - 1, (z[i].y2 + 1) * h / sh - 1, z[i].r * w / sw };
 		b[i] = (vv_zona_t){ a[i].x1 / 2, a[i].y1 / 2, a[i].x2 / 2, a[i].y2 / 2, a[i].r / 2 };

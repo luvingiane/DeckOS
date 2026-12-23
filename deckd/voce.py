@@ -1,4 +1,4 @@
-"""Chiamate di Discord: il plugin Vencord CasaDeck si collega a un socket Unix dell'utente e manda lo stato della voce."""
+"""Chiamate di Discord: il plugin Vencord CasaDeck si collega a deckd (socket Unix dell'utente, su Windows una named pipe) e manda lo stato della voce."""
 import asyncio
 import json
 import os
@@ -6,6 +6,9 @@ from pathlib import Path
 
 VUOTO = {"canale": None, "muto": False, "sordo": False, "persone": [], "arrivo": [], "uscite": [], "microfoni": []}
 COMANDI = ("muto", "sordo", "uscita", "microfono", "esci", "rispondi", "rifiuta")
+
+
+PIPE = r"\\.\pipe\casa-deck-discord"     # Windows: stesso nome in discord/casaDeck.discordDesktop/native.ts
 
 
 def percorso():
@@ -49,6 +52,11 @@ class Discord:
             w.close()
 
     async def ascolta(self):
+        if os.name == "nt":
+            # shortcut: pipe col DACL predefinito (altri utenti del PC in sola lettura); basta su un PC di una persona
+            loop = asyncio.get_running_loop()
+            await loop.start_serving_pipe(lambda: asyncio.StreamReaderProtocol(asyncio.StreamReader(1 << 18), self.cliente), PIPE)
+            await asyncio.Event().wait()
         p = percorso()
         p.parent.mkdir(mode=0o700, exist_ok=True)
         p.parent.chmod(0o700)

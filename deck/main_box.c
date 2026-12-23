@@ -302,10 +302,10 @@ static int video_disegna(const uint8_t *d, int n)
 {
 	uint32_t a = tick_ms();
 	if (!jpeg_decodifica(&vj, d, n)) return 0;
-	lv_area_t ar[10];
-	vv_zona_t z[10];
+	lv_area_t ar[12];
+	vv_zona_t z[12];
 	if (!in_dissolvenza) ui_video_posto(vposto);     /* durante la dissolvenza il video resta dov'era, poi si allarga */
-	int nz = ui_video_vetri(ar, 10);
+	int nz = ui_video_vetri(ar, 12);
 	/* il fotogramma intero, compresi i lati tagliati, in pixel dello schermo */
 	int tutto = LV_MAX(vposto[2], vposto[3] * vj.mw / vj.mh), fuori = (tutto - vposto[2]) / 2;
 	for (int i = 0; i < nz; i++) z[i] = (vv_zona_t){ ar[i].x1 - vposto[0] + fuori, ar[i].y1 - vposto[1], ar[i].x2 - vposto[0] + fuori, ar[i].y2 - vposto[1], 22 };

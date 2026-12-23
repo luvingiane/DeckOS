@@ -2,13 +2,14 @@
  * CasaDeck: collega Discord al pannello di casa (deckd).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Processo principale: un socket Unix leggibile solo dall'utente, niente porte di rete.
+ * Processo principale: un socket Unix leggibile solo dall'utente (su Windows una named pipe), niente porte di rete.
  */
 import type { IpcMainInvokeEvent } from "electron";
 import { createConnection, type Socket } from "net";
 import { join } from "path";
 
-const PERCORSO = join(process.env.XDG_RUNTIME_DIR ?? "/tmp", "casa-deck", "discord.sock");
+const PERCORSO = process.platform === "win32" ? "\\\\.\\pipe\\casa-deck-discord"   // come voce.PIPE in deckd
+    : join(process.env.XDG_RUNTIME_DIR ?? "/tmp", "casa-deck", "discord.sock");
 
 let sock: Socket | null = null;
 let collegato = false;

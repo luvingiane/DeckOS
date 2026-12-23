@@ -120,7 +120,12 @@ static void fin_mostra(void)
 			uint32_t col = strtoul(fa(v, 5), NULL, 16);
 			const lv_image_dsc_t *d = fa(v, 6)[0] ? deck_immagine(fa(v, 6)) : NULL;
 			fin_manca |= fa(v, 6)[0] && !d;
-			if (d) img_lato(lv_image_create(fin_testa), d, fin_pag ? 36 : 48);
+			if (fin_pag) {          /* il logo accanto al titolo della pagina, tra il tasto indietro e il nome */
+				int prima = dett_logo;
+				dett_logo = d != NULL;
+				if (d) { lv_obj_set_size(dett_img, LV_SIZE_CONTENT, LV_SIZE_CONTENT); int h = img_entro(dett_img, d, 44, 44); lv_obj_set_y(dett_img, 16 + (44 - h) / 2); }
+				if (prima != dett_logo || d) aggiorna_nav();
+			} else if (d) img_lato(lv_image_create(fin_testa), d, 48);
 			if (fin_pag) { snprintf(dett_tit, sizeof dett_tit, "%s", fa(v, 1)); testo_crudo(titolo, dett_tit); }   /* il titolo e' quello della pagina */
 			else etichetta(fin_testa, &f_s26, C_TXT, fa(v, 1));
 			etichetta(fin_testa, &f_r20, C_TXT2, fa(v, 2));
@@ -380,6 +385,7 @@ static void fin_mostra(void)
 
 void ui_finestra_apri(const char *k, const char *titolo)
 {
+	dett_logo = 0;
 	int come_pag = !strncmp(k, "wid:", 4) || !strncmp(k, "gioco:", 6) || !strncmp(k, "app:", 4) || !strncmp(k, "giochi:", 7) || !strncmp(k, "gioco_lib:", 10)
 		|| !strncmp(k, "podcast:", 8) || !strncmp(k, "pod:", 4);
 	fin_riapre = 1;

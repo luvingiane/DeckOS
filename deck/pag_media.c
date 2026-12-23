@@ -200,7 +200,6 @@ void ui_prova_uscite(void) { apri_uscite(NULL); }
 
 /* ---- disegno: spettro e avanzamento, tutto in un oggetto che non tocca il layout */
 #define LINEA 6
-#define PIP_SPETTRO 0.35f
 static void disegna_vis(lv_event_t *e)
 {
 	eroe_t *E = lv_event_get_user_data(e);
@@ -213,12 +212,11 @@ static void disegna_vis(lv_event_t *e)
 	if (!S.collegato || !(S.titolo[0] || S.in_riproduzione)) return;
 	d.bg_color = lv_color_mix(C(acc), C(0xFFFFFF), 150);
 	d.radius = 3;
-	float scala = S.pip[0] ? PIP_SPETTRO : 1;           /* sopra a un video che si muove: basso e tenue, non tolto */
-	for (int i = 0; i < BARRE; i++) {
-		int bh = (int)(spettro[i] * E->alte * scala + 0.5f);
+	for (int i = S.pip[0] ? BARRE : 0; i < BARRE; i++) {      /* col PiP niente spettro: ogni ridisegno sopra al video costa */
+		int bh = (int)(spettro[i] * E->alte + 0.5f);
 		if (bh < 2) continue;
 		int x = c.x1 + i * w / BARRE;
-		d.bg_opa = (36 + (int)(spettro[i] * 70)) * (S.pip[0] ? 2 : 3) / 3;
+		d.bg_opa = 36 + (int)(spettro[i] * 70);
 		lv_area_t r = { x + 1, fondo - bh, x + w / BARRE - 3, fondo };
 		lv_draw_rect(layer, &d, &r);
 	}
@@ -262,7 +260,7 @@ static void anima_spettro(lv_timer_t *t)
 		if (spettro[i] < 0.004f) spettro[i] = 0;
 		dopo = LV_MAX(dopo, spettro[i]);
 	}
-	if (E && !modale && !fin_aperta() && prima + dopo > 0) riga_vis(E, LINEA + 4, LINEA + 8 + (int)(LV_MAX(prima, dopo) * E->alte * (S.pip[0] ? PIP_SPETTRO : 1)));
+	if (E && !modale && !fin_aperta() && !S.pip[0] && prima + dopo > 0) riga_vis(E, LINEA + 4, LINEA + 8 + (int)(LV_MAX(prima, dopo) * E->alte));
 }
 
 static void tempo(lv_obj_t *l, int ms, const char *pre)
@@ -441,6 +439,16 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 		lv_obj_add_event_cb(r, su_nav, LV_EVENT_CLICKED, (void *)(intptr_t)P_CASA);
 	}
 
+	/* dietro titolo e artista l'immagine si scurisce verso il basso: si leggono anche sulle copertine chiare */
+	lv_obj_t *om = base(E->pan);
+	lv_obj_set_size(om, 1024, 600 - (linea - 180));   /* fino in fondo: niente bordo sopra ai riquadri */
+	lv_obj_set_pos(om, 0, linea - 180);
+	lv_obj_set_style_bg_color(om, C(0), 0);
+	lv_obj_set_style_bg_opa(om, LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_main_opa(om, 0, 0);
+	lv_obj_set_style_bg_grad_color(om, C(0), 0);
+	lv_obj_set_style_bg_grad_opa(om, 190, 0);
+	lv_obj_set_style_bg_grad_dir(om, LV_GRAD_DIR_VER, 0);
 	/* titolo e artista poggiano sulla riga di avanzamento */
 	lv_obj_t *col = base(E->pan);
 	lv_obj_set_size(col, w, linea - 74 - 14);

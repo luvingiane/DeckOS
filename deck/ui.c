@@ -73,7 +73,8 @@ static int pagina = P_CASA;
 static uint32_t acc = C_ACC0;      /* accento attuale */
 static lv_obj_t *nav_btn[N_PAGINE], *nav_ico[N_PAGINE];
 static lv_obj_t *pag[N_PAGINE], *contenuto[N_PAGINE], *senza_pc[N_PAGINE];
-static lv_obj_t *dett_via;
+static lv_obj_t *dett_via, *dett_img;   /* tasto indietro e logo accanto al titolo del dettaglio */
+static int dett_logo;
 static lv_obj_t *ap_mod_btn;        /* "Modifica" della pagina App (ui_pagine.c) */
 static int ap_modifica;
 /* un'immagine al lato voluto (il piu' lungo): scala esplicita dall'angolo. LV_IMAGE_ALIGN_STRETCH qui non va: calcola
@@ -618,7 +619,9 @@ static void aggiorna_nav(void)
 	mostra(dett_via, pagina == P_DETT && !dett_radice);
 	mostra(ap_mod_btn, pagina == P_APP && S.collegato);
 	if (pagina != P_APP && ap_modifica) { ap_modifica = 0; testo(lv_obj_get_child(ap_mod_btn, 0), "Modifica"); }
-	lv_obj_set_x(titolo, PAG_X + (pagina == P_DETT && !dett_radice ? 62 : 4));
+	mostra(dett_img, pagina == P_DETT && dett_logo);
+	lv_obj_set_x(dett_img, PAG_X + (dett_radice ? 4 : 62));
+	lv_obj_set_x(titolo, PAG_X + (pagina == P_DETT && !dett_radice ? 62 : 4) + (pagina == P_DETT && dett_logo ? 56 : 0));
 }
 
 static void su_nav(lv_event_t *e) { ui_mostra_pagina((int)(intptr_t)lv_event_get_user_data(e)); }

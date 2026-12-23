@@ -111,8 +111,8 @@ typedef struct { lv_area_t a; uint8_t o; } vid_rett_t;
 static int vid_rett(vid_rett_t *r, int max)
 {
 	int n = 0;
-	lv_area_t v[10];
-	for (int k = ui_video_vetri(v, 10); n < k && n < max; n++) { r[n].a = v[n]; r[n].o = VETRO_TINTA; }
+	lv_area_t v[12];
+	for (int k = ui_video_vetri(v, 12); n < k && n < max; n++) { r[n].a = v[n]; r[n].o = VETRO_TINTA; }
 	for (uint32_t i = 0; i < lv_obj_get_child_count(lv_layer_top()) && n < max; i++) {
 		lv_obj_t *t = lv_obj_get_child(lv_layer_top(), i);
 		if (!lv_obj_has_flag(t, LV_OBJ_FLAG_HIDDEN)) { lv_obj_get_coords(t, &r[n].a); r[n++].o = 255; }
@@ -133,7 +133,7 @@ void ui_video_velo(uint32_t *schermo, const lv_area_t *a)
 	if (!vc[0]) {
 		static const int X[][2] = { { 0, 150 }, { PIP_X + 60, 0 } };    /* la dock e' vetro: il video passa anche li' sotto */
 		for (int x = 0; x < 1024; x++) vx[x] = 255 - vid_fra(x, X, 2);        /* scuro in alto (volume, uscita) e dove stanno titolo e comandi */
-		static const int YC[][2] = { { 0, 165 }, { 50, 140 }, { 130, 50 }, { 190, 70 }, { 300, 150 }, { 599, 150 } };
+		static const int YC[][2] = { { 0, 175 }, { 50, 160 }, { 120, 120 }, { 190, 160 }, { 300, 175 }, { 599, 175 } };   /* il titolo in riga sta a 150-230 */
 		static const int YA[][2] = { { PIP_Y, 255 }, { PIP_Y + 24, 160 }, { 140, 40 }, { 290, 55 }, { 430, 160 }, { 490, 195 }, { PIP_Y + PIP_H - 1, 255 } };
 		for (int y = 0; y < 600; y++) { vc[y] = vid_fra(y, YC, 6); va[y] = vid_fra(y, YA, 7); }
 	}

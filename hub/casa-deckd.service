@@ -6,6 +6,9 @@ After=network-online.target
 ExecStart=/usr/bin/env python3 %h/.local/share/casa-deck/app/deckd.py
 Restart=always
 RestartSec=5
+# 350 MB di solito, 500 al massimo (sopra: il kernel recupera memoria, poi lo ferma e systemd lo riavvia)
+MemoryHigh=350M
+MemoryMax=500M
 
 [Install]
 WantedBy=default.target
