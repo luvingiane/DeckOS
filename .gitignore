@@ -14,3 +14,4 @@ config.json
 /cattura/casa-pip
 /cattura/finto.[ch]
 .venv-win/
+/cattura/casa-tocco

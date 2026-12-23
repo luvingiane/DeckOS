@@ -42,7 +42,7 @@
 { "Chiudere %s?", "Close %s?" }, { "~Chiudere %s?", "Close %s?" }, { "~Chiudere tutte le %s finestre di %s?", "Close all %s windows of %s?" },
 { "~Avviare %s?", "Start %s?" }, { "~Riavviare %s?", "Restart %s?" }, { "~Spegnere %s?", "Shut down %s?" },
 { "~Sospendere %s?", "Put %s to sleep?" }, { "~Forzare l'arresto di %s?", "Force stop %s?" },
-{ "Quello che non hai salvato si perde.", "Anything unsaved will be lost." },
+{ "I dati non salvati verranno persi.", "Unsaved data will be lost." },
 { "Come staccare la corrente: i dati non salvati si perdono. ", "Like pulling the plug: unsaved data is lost. " },
 /* casa e riquadri */
 { "Cosa mostrare qui", "What to show here" }, { "luminosità", "brightness" }, { "Luminosità", "Brightness" },
@@ -113,7 +113,7 @@
 { "manca il token di Proxmox nella configurazione", "the Proxmox token is missing from the configuration" },
 /* IA */
 { "Lavori", "Jobs" }, { "Modelli, a listino", "Models, at list price" }, { "%d in corso · %d in coda · %d fermi", "%d running · %d queued · %d stuck" },
-{ "%d,%d Mln di token", "%d.%d M tokens" }, { "%d,%d Mrd di token", "%d.%d B tokens" }, { "resta %d%%", "%d%% left" },
+{ "%d,%d Mln di token", "%d.%d M tokens" }, { "%d,%d Mrd di token", "%d.%d B tokens" }, { "%d%% rimanente", "%d%% left" }, { "~rimanente · %s", "left · %s" },
 { "limiti non letti", "limits not read" }, { "Uso e lavori dell'IA arrivano dal server.", "AI usage and jobs come from the server." },
 { "agent-dashboard non risponde", "agent-dashboard is not responding" }, { "La CLI non ha fatto l'accesso", "The CLI is not logged in" },
 { "Settimana", "Week" }, { "~Settimana %s", "Week %s" }, { "5 ore", "5 hours" }, { "Limite esaurito", "Limit reached" },
@@ -148,9 +148,9 @@
 { "errore", "error" },
 /* Opzioni */
 { "Schermo", "Screen" }, { "Disposizione dei riquadri", "Tile layout" },
-{ "In riga sotto al player, o in griglia accanto alla copertina", "In a row under the player, or in a grid next to the cover" },
+{ "In riga sotto al player, o in griglia a destra", "In a row under the player, or in a grid on the right" },
 { "Riga", "Row" }, { "Riquadri", "Tiles" },
-{ "Tocca per scegliere cosa mostra ognuno (anche tenendolo premuto in Casa)", "Tap to choose what each one shows (or hold it on Home)" },
+{ "I riquadri della prima pagina", "The tiles on the first page" },
 { "Uscite audio", "Audio outputs" }, { "Tocca un'uscita per darle un nome", "Tap an output to rename it" },
 { "Nome dell'uscita", "Output name" }, { "Al massimo 40 caratteri", "40 characters at most" }, { "Nome non valido", "Invalid name" },
 { "In cerca di un computer con deckd", "Looking for a computer running deckd" }, { "%s via Wi-Fi · %s", "%s via Wi-Fi · %s" },

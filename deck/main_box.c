@@ -573,6 +573,8 @@ static void comando_debug(void)
 			if (o) { fwrite(fb + (fb_due ? fb_var.yoffset * LARGO * 4 : 0), 1, SCHERMO, o); fclose(o); rename("/tmp/foto.tmp", "/tmp/foto"); }
 		}
 		else if (!strncmp(b, "scorri", 6)) ui_prova_scorri();
+		else if (!strncmp(b, "uscite", 6)) ui_prova_uscite();
+		else if (!strncmp(b, "chiudi", 6)) ui_prova_lettori(0);
 		else if (!strncmp(b, "solo", 4)) ui_video_prova_solo();
 		else if (sscanf(b, "video %63s", k) == 1) { if (k[0] == '{') ui_video_apri(k); else ui_video_chiudi(); }
 		else if (sscanf(b, "apri %63s", k) == 1) ui_finestra_apri(k, "");

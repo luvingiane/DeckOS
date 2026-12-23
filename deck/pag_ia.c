@@ -69,7 +69,7 @@ static void aggiorna_ia(void)
 		lv_obj_set_pos(v, 0, y);
 		if (r >= 0) {
 			v = etichetta(c, &f_s16, col, "");
-			lv_label_set_text_fmt(v, "resta %d%%", r);
+			lv_label_set_text_fmt(v, "%d%% rimanente", r);
 			lv_obj_align(v, LV_ALIGN_TOP_RIGHT, 0, y);
 			v = barra(c, 402, 5, 0);
 			lv_obj_set_style_bg_color(v, lv_color_hex(col), LV_PART_INDICATOR);

@@ -17,7 +17,7 @@ typedef struct {
 	int h, alte, linea;         /* altezza del pannello e dello spettro; y della riga di avanzamento */
 	int destra;                 /* bordo destro: 1000, o la meta' schermo in Casa a griglia */
 	int angolo;                 /* Casa a griglia: l'ora a riposo si mette al centro o in basso */
-	lv_obj_t *pan, *arte[2], *vis, *nero, *zona;
+	lv_obj_t *pan, *arte[2], *vis, *nero, *zona, *tlogo, *perf;
 	int su;                     /* quale delle due arti e' davanti */
 	char chiave[24];
 	lv_obj_t *fonte, *tit, *artista, *trasc, *rim, *ora, *data;
@@ -29,14 +29,14 @@ static float spettro[BARRE];        /* 0..1, insegue meta[] a ogni fotogramma */
 static float meta[BARRE];
 static uint32_t pos_tick;           /* quando e' arrivata S.pos */
 static int verso = 1;               /* da che parte entra la prossima arte */
-static lv_obj_t *casa_tile[6], *casa_p;
-static int n_tile(void) { return casa_g == 3 ? 6 : 4; }
+static lv_obj_t *casa_tile[8], *casa_p;
+static int n_tile(void) { return casa_g ? 2 * casa_g : 4; }
 
 /* dove sta il riquadro i (0-5) nella disposizione scelta */
 static void pos_tile(int i, int *x, int *y, int *w, int *h)
 {
 	if (!casa_g) { *x = PAG_X + i * RIQ_P; *y = 362; *w = RIQ_W; *h = 226; return; }
-	int righe = casa_g == 3 ? 3 : 2;
+	int righe = casa_g;
 	*w = G_T;
 	*h = (G_H - 16 * (righe - 1)) / righe;
 	*x = G_X + (i % 2) * (G_T + 16);
@@ -196,9 +196,11 @@ static void apri_lettori(lv_event_t *e)
 }
 
 void ui_prova_lettori(int apri) { if (apri) apri_lettori(NULL); else chiudi_modale(NULL); }
+void ui_prova_uscite(void) { apri_uscite(NULL); }
 
 /* ---- disegno: spettro e avanzamento, tutto in un oggetto che non tocca il layout */
 #define LINEA 6
+#define PIP_SPETTRO 0.35f
 static void disegna_vis(lv_event_t *e)
 {
 	eroe_t *E = lv_event_get_user_data(e);
@@ -211,11 +213,12 @@ static void disegna_vis(lv_event_t *e)
 	if (!S.collegato || !(S.titolo[0] || S.in_riproduzione)) return;
 	d.bg_color = lv_color_mix(C(acc), C(0xFFFFFF), 150);
 	d.radius = 3;
-	for (int i = S.pip[0] ? BARRE : 0; i < BARRE; i++) {      /* sopra a un video che si muove lo spettro e' di troppo */
-		int bh = (int)(spettro[i] * E->alte + 0.5f);
+	float scala = S.pip[0] ? PIP_SPETTRO : 1;           /* sopra a un video che si muove: basso e tenue, non tolto */
+	for (int i = 0; i < BARRE; i++) {
+		int bh = (int)(spettro[i] * E->alte * scala + 0.5f);
 		if (bh < 2) continue;
 		int x = c.x1 + i * w / BARRE;
-		d.bg_opa = 36 + (int)(spettro[i] * 70);
+		d.bg_opa = (36 + (int)(spettro[i] * 70)) * (S.pip[0] ? 2 : 3) / 3;
 		lv_area_t r = { x + 1, fondo - bh, x + w / BARRE - 3, fondo };
 		lv_draw_rect(layer, &d, &r);
 	}
@@ -259,7 +262,7 @@ static void anima_spettro(lv_timer_t *t)
 		if (spettro[i] < 0.004f) spettro[i] = 0;
 		dopo = LV_MAX(dopo, spettro[i]);
 	}
-	if (E && !modale && !fin_aperta() && !S.pip[0] && prima + dopo > 0) riga_vis(E, LINEA + 4, LINEA + 8 + (int)(LV_MAX(prima, dopo) * E->alte));
+	if (E && !modale && !fin_aperta() && prima + dopo > 0) riga_vis(E, LINEA + 4, LINEA + 8 + (int)(LV_MAX(prima, dopo) * E->alte * (S.pip[0] ? PIP_SPETTRO : 1)));
 }
 
 static void tempo(lv_obj_t *l, int ms, const char *pre)
@@ -321,6 +324,7 @@ static void metti_arte(eroe_t *E, const char *k)
 	E->su ^= 1;
 	lv_obj_t *n = E->arte[E->su];
 	lv_image_set_src(n, d);
+	lv_obj_set_x(n, d->header.w < 1024 ? 84 : 0);   /* la copertina subito dopo la dock (immagini.ARTE_X); giochi e video a tutto schermo */
 	anim_arte(n, 90 * verso);
 	mostra(n, 1);
 	scorri(n, 90 * verso, 0, 0);
@@ -329,8 +333,8 @@ static void metti_arte(eroe_t *E, const char *k)
 
 void ui_immagine_tolta(const void *d)
 {
-	lv_obj_t *o[] = { EC.arte[0], EC.arte[1], EA.arte[0], EA.arte[1], sfondo[0], sfondo[1] };
-	for (int i = 0; i < 6; i++) {
+	lv_obj_t *o[] = { EC.arte[0], EC.arte[1], EA.arte[0], EA.arte[1], sfondo[0], sfondo[1], EC.tlogo, EA.tlogo };
+	for (int i = 0; i < 8; i++) {
 		if (!o[i] || lv_image_get_src(o[i]) != d) continue;
 		lv_anim_delete(o[i], NULL);
 		lv_obj_add_flag(o[i], LV_OBJ_FLAG_HIDDEN);
@@ -357,7 +361,17 @@ static lv_obj_t *segno(lv_obj_t *p, int w, int h, const lv_font_t *f, const char
 
 static void su_via_pip(lv_event_t *e) { (void)e; deck_comando("pip", "", S.pip[0] ? "chiudi" : "apri"); }
 static int vid_dissolvi;
-static void su_pip(lv_event_t *e) { (void)e; ui_video_solo(1); vid_dissolvi = -1; }
+static void su_pip(lv_event_t *e)
+{
+	eroe_t *E = lv_event_get_user_data(e);
+	lv_point_t p;
+	lv_area_t t;
+	lv_indev_get_point(lv_indev_active(), &p);
+	lv_obj_get_coords(E->tit, &t);
+	if (E == &EC && p.y >= t.y1 - 12) { su_zona_eroe(e); return; }    /* sul titolo: il player allargato, anche col PiP */
+	ui_video_solo(1);
+	vid_dissolvi = -1;
+}
 
 static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int destra, int completo)
 {
@@ -382,22 +396,24 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_set_size(E->zona, 1024 - MARGINE, linea - 16);
 	lv_obj_set_pos(E->zona, MARGINE, 0);
 	lv_obj_add_flag(E->zona, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_HIDDEN);
-	lv_obj_add_event_cb(E->zona, su_pip, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(E->zona, su_pip, LV_EVENT_CLICKED, E);
 	E->vis = base(E->pan);
 	lv_obj_set_size(E->vis, w, alte + LINEA + 8);
 	lv_obj_set_pos(E->vis, MARGINE, linea + LINEA - (alte + LINEA + 8));
 	lv_obj_add_event_cb(E->vis, disegna_vis, LV_EVENT_DRAW_MAIN, E);
 
 	/* in alto: da dove arriva, volume e uscita */
-	int largo_su = completo ? (stretto ? 430 : 540) : (stretto ? 330 : 440);   /* in Audio ci sono anche - e + */
-	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, LV_MIN(320, w - largo_su - 16));   /* sulla riga del volume */
+	int su_destra = casa_g && !completo ? 1000 : destra;    /* in griglia la barra passa sopra ai riquadri, non si stringe */
+	if (su_destra != destra) stretto = 0;
+	int largo_su = completo ? (stretto ? 490 : 600) : (stretto ? 420 : 560);   /* - e + sempre; allargato anche "riduci" */
+	E->fonte = riga1(E->pan, &f_s16, 0xD3DBE8, LV_MIN(320, su_destra - MARGINE - largo_su - 16));   /* sulla riga del volume */
 	lv_obj_set_pos(E->fonte, MARGINE, 34);
 	lv_obj_add_flag(E->fonte, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_ext_click_area(E->fonte, 14);
 	lv_obj_add_event_cb(E->fonte, apri_lettori, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *su = base(E->pan);
 	lv_obj_set_size(su, largo_su, 56);
-	lv_obj_align(su, LV_ALIGN_TOP_LEFT, destra - largo_su, 16);
+	lv_obj_align(su, LV_ALIGN_TOP_LEFT, su_destra - largo_su, 16);
 	lv_obj_set_flex_flow(su, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(su, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(su, 12, 0);
@@ -405,21 +421,25 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_t *m = segno(su, 52, 52, &i_28, ICO_VOLUME_UP, NULL);
 	lv_obj_add_event_cb(m, su_muto, LV_EVENT_CLICKED, NULL);
 	E->muto = lv_obj_get_child(m, 0);
-	if (completo) { lv_obj_t *b = segno(su, 48, 52, &i_28, ICO_REMOVE, NULL); lv_obj_add_event_cb(b, su_passo_vol, LV_EVENT_CLICKED, (void *)(intptr_t)-5); }
+	{ lv_obj_t *b = segno(su, 48, 52, &i_28, ICO_REMOVE, NULL); lv_obj_add_event_cb(b, su_passo_vol, LV_EVENT_CLICKED, (void *)(intptr_t)-5); }
 	E->vol = lv_slider_create(su);
-	lv_obj_set_size(E->vol, stretto ? 120 : 220, 10);
+	lv_obj_set_size(E->vol, stretto ? (completo ? 120 : 110) : 220, 10);
 	stile_cursore(E->vol);
 	lv_obj_set_style_bg_color(E->vol, C(0xFFFFFF), LV_PART_INDICATOR);
 	lv_obj_add_event_cb(E->vol, su_volume, LV_EVENT_VALUE_CHANGED, NULL);
 	lv_obj_add_event_cb(E->vol, su_volume, LV_EVENT_RELEASED, NULL);
 	lv_obj_set_ext_click_area(E->vol, 22);
-	if (completo) { lv_obj_t *b = segno(su, 48, 52, &i_28, ICO_ADD, NULL); lv_obj_add_event_cb(b, su_passo_vol, LV_EVENT_CLICKED, (void *)(intptr_t)5); }
+	{ lv_obj_t *b = segno(su, 48, 52, &i_28, ICO_ADD, NULL); lv_obj_add_event_cb(b, su_passo_vol, LV_EVENT_CLICKED, (void *)(intptr_t)5); }
 	E->vol_l = etichetta(su, &f_s16, 0xD3DBE8, "");
 	lv_obj_set_width(E->vol_l, 50);
 	lv_obj_set_style_text_align(E->vol_l, LV_TEXT_ALIGN_RIGHT, 0);
 	E->uscita = segno(su, 56, 52, &i_28, ICO_SPEAKER, NULL);
 	lv_obj_add_event_cb(E->uscita, apri_uscite, LV_EVENT_CLICKED, NULL);
 	E->uscita_l = lv_obj_get_child(E->uscita, 0);
+	if (completo) {          /* il player allargato (non piu' nella dock): si torna a Casa da qui o dalla dock */
+		lv_obj_t *r = segno(su, 56, 52, &i_28, ICO_CLOSE_FULLSCREEN, NULL);
+		lv_obj_add_event_cb(r, su_nav, LV_EVENT_CLICKED, (void *)(intptr_t)P_CASA);
+	}
 
 	/* titolo e artista poggiano sulla riga di avanzamento */
 	lv_obj_t *col = base(E->pan);
@@ -428,10 +448,14 @@ static void crea_eroe(eroe_t *E, lv_obj_t *p, int h, int alte, int linea, int de
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(col, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_style_pad_row(col, 2, 0);
+	E->tlogo = lv_image_create(col);          /* il logo del gioco, al posto del titolo: arriva gia' alla misura giusta */
+	lv_obj_add_flag(E->tlogo, LV_OBJ_FLAG_HIDDEN);
 	E->tit = etichetta(col, &f_b40, C_TXT, "");
 	lv_obj_set_width(E->tit, w);
 	lv_label_set_long_mode(E->tit, LV_LABEL_LONG_DOT);
 	E->artista = riga1(col, grande ? &f_s26 : &f_r20, 0xD3DBE8, w);
+	E->perf = riga1(col, &f_r16, 0xD3DBE8, w);       /* col gioco: le prestazioni, sotto al tempo */
+	lv_obj_add_flag(E->perf, LV_OBJ_FLAG_HIDDEN);
 	E->trasc = etichetta(E->pan, &f_s16, 0xD3DBE8, "");
 	lv_obj_set_pos(E->trasc, MARGINE, linea + 14);
 	E->rim = etichetta(E->pan, &f_s16, 0xD3DBE8, "");
@@ -496,17 +520,91 @@ static void su_gioco(lv_event_t *e)
 	char t[128];
 	if (!strcmp(lv_event_get_user_data(e), "apri")) { deck_comando("gioco", S.gioco_id, "apri"); return; }
 	snprintf(t, sizeof t, T("Chiudere %s?"), S.gioco);
-	conferma(t, "Quello che non hai salvato si perde.", "gioco", S.gioco_id, "chiudi", C_KO, "Chiudi");
+	conferma(t, "I dati non salvati verranno persi.", "gioco", S.gioco_id, "chiudi", C_KO, "Chiudi");
 }
 
 static void su_riquadro(lv_event_t *e);         /* pag_riquadri.c */
 static void riempi_riquadri(int pc);
+
+/* ---- pagine di riquadri: in riga si scorre in su, in griglia da destra a sinistra. Dopo l'ultima piena ce n'e' una vuota */
+static int casa_off;                    /* primo posto mostrato */
+static lv_obj_t *casa_punti;
+static int casa_pagine(void)
+{
+	int per = n_tile(), n = (S.n_casa + per - 1) / per + (S.n_casa % per == 0);
+	return LV_MAX(1, LV_MIN(n, MAX_CASA / per));
+}
+static void casa_punti_aggiorna(void)
+{
+	int n = casa_pagine(), q = n_tile();
+	if (casa_off / q >= n) casa_off = (n - 1) * q;           /* tolti dei riquadri: si torna indietro */
+	casa_off -= casa_off % q;                                 /* cambiata la disposizione */
+	static int prima = -1;
+	if (prima == n * 100 + casa_off / q + casa_g * 10000) return;
+	prima = n * 100 + casa_off / q + casa_g * 10000;
+	lv_obj_clean(casa_punti);
+	mostra(casa_punti, n > 1);
+	for (int i = 0; i < n; i++) {
+		lv_obj_t *d = base(casa_punti);
+		lv_obj_set_size(d, i == casa_off / q && casa_g ? 24 : 8, i == casa_off / q && !casa_g ? 24 : 8);
+		lv_obj_set_style_radius(d, 4, 0);
+		lv_obj_set_style_bg_color(d, C(0xFFFFFF), 0);
+		lv_obj_set_style_bg_opa(d, i == casa_off / q ? 230 : 100, 0);
+	}
+}
+static void anima_tr(void *o, int32_t v) { lv_obj_set_style_translate_x(o, casa_g ? v : 0, 0); lv_obj_set_style_translate_y(o, casa_g ? 0 : v, 0); lv_obj_set_style_opa(o, 255 - LV_ABS(v) * 4, 0); }
+/* lo scorrimento lo misuriamo noi: il gesto di LVGL vuole un dito veloce, e intanto il riquadro si prendeva il tocco */
+static lv_point_t casa_da;
+static int casa_mosso;                  /* il dito si e' spostato: niente tocco ne' pressione lunga sul riquadro */
+static void casa_vai(int dir);
+static void su_casa_dito(lv_event_t *e)
+{
+	lv_point_t p;
+	lv_indev_get_point(lv_indev_active(), &p);
+	if (lv_event_get_code(e) == LV_EVENT_PRESSED) { casa_da = p; casa_mosso = 0; return; }
+	int dx = p.x - casa_da.x, dy = p.y - casa_da.y, d = casa_g ? -dx : -dy;
+	if (LV_MAX(LV_ABS(dx), LV_ABS(dy)) > 12) casa_mosso = 1;
+	if (LV_ABS(d) < 40) return;
+	lv_indev_wait_release(lv_indev_active());           /* una pagina per strisciata */
+	casa_vai(d > 0 ? 1 : -1);
+}
+int ui_casa_pagina(void) { return casa_off / n_tile(); }
+static void casa_vai(int dir)
+{
+	int p = casa_off / n_tile() + dir;
+	if (p < 0 || p >= casa_pagine()) return;
+	casa_off = p * n_tile();
+	ui_aggiorna(&S);
+	for (int i = 0; i < n_tile(); i++) {
+		lv_anim_t a;
+		lv_anim_init(&a);
+		lv_anim_set_var(&a, casa_tile[i]);
+		lv_anim_set_exec_cb(&a, anima_tr);
+		lv_anim_set_values(&a, dir * 48, 0);
+		lv_anim_set_duration(&a, 220);
+		lv_anim_set_delay(&a, i * 18);
+		lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+		anima_tr(casa_tile[i], dir * 48);
+		lv_anim_start(&a);
+	}
+}
 
 static void crea_casa(lv_obj_t *p)
 {
 	casa_p = p;
 	if (casa_g) crea_eroe(&EC, p, 600, 200, 548, G_X - 16, 0);   /* a sinistra della griglia, la riga in basso come i riquadri; solo play */
 	else crea_eroe(&EC, p, 350, 170, 296, DESTRA, 0);
+	{                       /* sotto ai riquadri, tutta la loro zona: si striscia anche dagli spazi in mezzo */
+		int x0, y0, w0, h0, x1, y1, w1, h1;
+		pos_tile(0, &x0, &y0, &w0, &h0);
+		pos_tile(n_tile() - 1, &x1, &y1, &w1, &h1);
+		lv_obj_t *pista = base(p);
+		lv_obj_set_pos(pista, x0, y0);
+		lv_obj_set_size(pista, x1 + w1 - x0, y1 + h1 - y0);
+		lv_obj_add_flag(pista, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK | LV_OBJ_FLAG_USER_1);   /* USER_1: non si accende */
+		lv_obj_add_event_cb(pista, su_casa_dito, LV_EVENT_PRESSED, NULL);
+		lv_obj_add_event_cb(pista, su_casa_dito, LV_EVENT_PRESSING, NULL);
+	}
 	for (int i = 0; i < n_tile(); i++) {        /* il contenuto: pag_riquadri.c */
 		int x, y, w, h;
 		pos_tile(i, &x, &y, &w, &h);
@@ -516,13 +614,31 @@ static void crea_casa(lv_obj_t *p)
 		lv_obj_add_flag(q, LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_add_event_cb(q, su_riquadro, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
 		lv_obj_add_event_cb(q, su_riquadro, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
+		lv_obj_add_event_cb(q, su_casa_dito, LV_EVENT_PRESSED, NULL);
+		lv_obj_add_event_cb(q, su_casa_dito, LV_EVENT_PRESSING, NULL);
+		lv_obj_add_flag(q, LV_OBJ_FLAG_PRESS_LOCK);          /* il dito che esce dal riquadro strisciando resta suo */
 	}
-	gioco_box = base(EC.pan);
-	lv_obj_set_size(gioco_box, 200, 84);
-	lv_obj_set_pos(gioco_box, EC.destra - 200, EC.linea - 100);
-	lv_obj_t *a = segno(gioco_box, 92, 84, &i_56, ICO_SPORTS_ESPORTS, NULL), *x = segno(gioco_box, 92, 84, &i_56, ICO_CLOSE, NULL);
+	int x0, y0, w0, h0, x1, y1, w1, h1;                 /* i puntini delle pagine, nel margine a destra dei riquadri */
+	pos_tile(0, &x0, &y0, &w0, &h0);
+	pos_tile(n_tile() - 1, &x1, &y1, &w1, &h1);
+	casa_punti = base(p);           /* in riga si scorre in su: puntini a destra, in colonna; in griglia di lato: sotto, in fila */
+	lv_obj_set_size(casa_punti, casa_g ? x1 + w1 - x0 : 8, casa_g ? 8 : LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(casa_punti, casa_g ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(casa_punti, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_row(casa_punti, 6, 0);
+	lv_obj_set_style_pad_column(casa_punti, 6, 0);
+	if (casa_g) lv_obj_set_pos(casa_punti, x0, y1 + h1 + 2);
+	else lv_obj_set_pos(casa_punti, x1 + w1 + 8, (y0 + y1 + h1) / 2 - 30);
+	lv_obj_add_flag(casa_punti, LV_OBJ_FLAG_HIDDEN);
+	gioco_box = base(EC.pan);           /* due tasti tondi, in fondo a destra come play/pausa: vai al gioco, chiudilo */
+	lv_obj_set_size(gioco_box, 144, 64);
+	lv_obj_set_pos(gioco_box, EC.destra - 144, EC.linea - 78);
+	lv_obj_t *a = tondo(gioco_box, 64, &i_28, ICO_SPORTS_ESPORTS, NULL), *x = tondo(gioco_box, 64, &i_28, ICO_CLOSE, NULL);
+	lv_obj_add_flag(a, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_flag(x, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(a, su_gioco, LV_EVENT_CLICKED, "apri");
 	lv_obj_add_event_cb(x, su_gioco, LV_EVENT_CLICKED, "chiudi");
+	lv_obj_set_style_text_color(lv_obj_get_child(x, 0), C(0xFCA5A5), 0);
 	lv_obj_align(x, LV_ALIGN_RIGHT_MID, 0, 0);
 	lv_timer_create(avanza_tempo, 250, NULL);
 	lv_timer_create(anima_spettro, 25, NULL);
@@ -581,7 +697,13 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 	mostra(E->nero, pip); mostra(E->zona, pip);
 	int c_e = pc && (S.titolo[0] || S.in_riproduzione);      /* qualcosa suona, o e' in pausa */
 	metti_arte(E, (c_e || g) && !pip ? S.arte : "");
-	mostra(E->fonte, c_e || g); mostra(E->tit, c_e || g); mostra(E->artista, c_e || g);
+	const lv_image_dsc_t *lg = g && S.gioco_logo[0] ? deck_immagine(S.gioco_logo) : NULL;   /* il logo di Steam al posto del nome */
+	mostra(E->fonte, c_e || g); mostra(E->tit, (c_e || g) && !lg); mostra(E->tlogo, lg != NULL); mostra(E->artista, c_e || g);
+	mostra(E->perf, g && S.gioco_perf[0]);
+	if (!g) {
+		lv_obj_set_width(E->artista, lv_obj_get_style_width(E->tit, 0));
+		lv_obj_set_style_text_font(E->artista, E->h > 400 ? &f_s26 : &f_r20, 0);
+	}
 	mostra(E->ora, !c_e && !g && !pip); mostra(E->data, !c_e && !g && !pip);
 	if (E == &EC) mostra(gioco_box, g);
 	mostra(E->comandi, c_e && S.comandi);   /* senza telecomando (AirPlay 2) i tasti mentirebbero */
@@ -590,6 +712,7 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 	if (c_e || g) {
 		if (g) testo_fmt(E->fonte, S.gioco_amici[0] ? "In gioco · anche %s" : "In gioco%s", S.gioco_amici);
 		else lv_label_set_text(E->fonte, S.player);     /* solo l'app ("AirPlay su Pi 2"): si legge tutta; l'uscita e' sul tasto */
+		if (lg && lv_image_get_src(E->tlogo) != lg) lv_image_set_src(E->tlogo, lg);
 		const char *tt = g ? S.gioco : S.titolo[0] ? S.titolo : S.uscita;
 		if (strcmp(lv_label_get_text(E->tit), tt)) {
 			/* i puntini valgono solo con un'altezza fissa: quella che serve, fino al massimo di righe */
@@ -599,7 +722,13 @@ static void aggiorna_eroe(eroe_t *E, int pc)
 			lv_obj_set_height(E->tit, LV_MIN(d.y, righe * rh));
 			lv_label_set_text(E->tit, tt);
 		}
-		if (g) tempo_gioco_testo(E->artista, 1);
+		if (g) {                /* tempo e prestazioni su due righe, prima dei tasti del gioco */
+			tempo_gioco_testo(E->artista, 0);
+			testo_crudo(E->perf, S.gioco_perf);
+			lv_obj_set_width(E->artista, E->destra - MARGINE - 170);
+			lv_obj_set_width(E->perf, E->destra - MARGINE - 170);
+			lv_obj_set_style_text_font(E->artista, &f_r20, 0);
+		}
 		else testo_fmt(E->artista, S.artista[0] && S.album[0] ? "%s — %s" : "%s%s", S.artista, S.album);
 		testo(E->play, S.in_riproduzione ? ICO_PAUSE : ICO_PLAY_ARROW);
 	}

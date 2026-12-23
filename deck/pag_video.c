@@ -2,7 +2,8 @@
  * i fotogrammi vanno su uno strato del display SOTTO di lei (main_box.c, strato_video.h).
  * Il PiP e' sempre da bordo a bordo, anche sotto alla dock (di vetro): un tocco fuori dai comandi toglie tutto, dock
  * compresa, un altro lo riporta; il video non si sposta mai.
- * Le altre finestre ("Guarda sul deck") vanno a tutto schermo, e un tocco torna al deck. */
+ * Le altre finestre ("Guarda sul deck") vanno a tutto schermo e si comandano col dito (deckd: casa-tocco muove il
+ * puntatore del PC dentro quella finestra); la X in alto a destra torna al deck. */
 static lv_obj_t *vid_scr, *vid_prima, *vid_solo, *vid_app;
 static char vid_chi[48];
 
@@ -171,8 +172,8 @@ int ui_video_vetri(lv_area_t *a, int max)
 	if (vid_scr || vid_solo || vid_app) return 0;
 	if (!lv_obj_has_flag(dock_box, LV_OBJ_FLAG_HIDDEN) && n < max) lv_obj_get_coords(dock_box, &a[n++]);
 	if (pagina != P_CASA) return n;
-	lv_obj_t *l[] = { casa_tile[0], casa_tile[1], casa_tile[2], casa_tile[3], casa_tile[4], casa_tile[5], vo_box, gi_box };
-	for (int i = 0; i < 8 && n < max; i++)
+	lv_obj_t *l[] = { casa_tile[0], casa_tile[1], casa_tile[2], casa_tile[3], casa_tile[4], casa_tile[5], casa_tile[6], casa_tile[7], vo_box, gi_box };
+	for (int i = 0; i < 10 && n < max; i++)
 		if (l[i] && !lv_obj_has_flag(l[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_get_coords(l[i], &a[n++]);
 	return n;
 }
@@ -188,6 +189,21 @@ void ui_video_chiudi(void)
 
 static void vid_tocco(lv_event_t *e) { (void)e; ui_video_chiudi(); }
 
+/* il dito sulla finestra a tutto schermo: coordinate nel fotogramma (1024x576, da y = 12), come per le app web */
+static uint32_t vid_mosso;
+static void vid_dito(lv_event_t *e)
+{
+	lv_event_code_t c = lv_event_get_code(e);
+	lv_point_t p;
+	lv_indev_get_point(lv_indev_active(), &p);
+	int f = c == LV_EVENT_PRESSED ? 0 : c == LV_EVENT_PRESSING ? 1 : 2;
+	if (f == 1 && lv_tick_elaps(vid_mosso) < 33) return;
+	vid_mosso = lv_tick_get();
+	char v[32];
+	snprintf(v, sizeof v, "%d,%d,%d", (int)p.x, LV_MAX(0, (int)p.y - 12), f);
+	deck_comando("finestra_tocco", vid_chi, v);
+}
+
 void ui_video_apri(const char *chi)
 {
 	ui_video_chiudi();
@@ -201,6 +217,19 @@ void ui_video_apri(const char *chi)
 	lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_style_bg_color(t, C(0), 0);
 	lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-	lv_obj_add_event_cb(t, vid_tocco, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);
+	lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+	lv_obj_add_event_cb(t, vid_dito, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(t, vid_dito, LV_EVENT_PRESSING, NULL);
+	lv_obj_add_event_cb(t, vid_dito, LV_EVENT_RELEASED, NULL);
+	lv_obj_t *x = base(vid_scr);                  /* l'uscita: sopra al video, in alto a destra */
+	lv_obj_set_size(x, 52, 52);
+	lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -10, 10);
+	lv_obj_set_style_radius(x, 26, 0);
+	lv_obj_set_style_bg_color(x, C(0x141C2C), 0);
+	lv_obj_set_style_bg_opa(x, 220, 0);
+	lv_obj_center(etichetta(x, &i_28, C_TXT, ICO_CLOSE));
+	lv_obj_add_flag(x, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(x, vid_tocco, LV_EVENT_CLICKED, NULL);
 	lv_screen_load(vid_scr);
 }

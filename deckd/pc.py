@@ -277,7 +277,7 @@ class Macchina:
             p["mostra"] = nome_vero(p)
             si = p["mio"] and p["nome"] not in PROTETTI and p["pid"] != os.getpid()
             r.append(("DV", "pc_fn", voce("finisci", p["pid"], p["inizio"]), f"{p['mostra']} · {round(p['cpu'])}% · {quanto(p['mem'])}", -1, int(si), "",
-                      f"Chiudere {p['mostra']}?", "Quello che non hai salvato si perde."))
+                      f"Chiudere {p['mostra']}?", "I dati non salvati verranno persi."))
         r += [("DT", "Servizi")]
         rotti = [x.split()[0] for x in _comando(["systemctl", "--failed", "--no-legend", "--plain"])[1].splitlines() if x.strip()]
         r.append(("DR", "Servizi di sistema", "In errore: " + ", ".join(x.rsplit(".", 1)[0] for x in rotti) if rotti else "Nessun errore"))
@@ -286,11 +286,11 @@ class Macchina:
             ico = "error" if a == "failed" else "check_circle" if a == "active" else "stop"
             r.append(("DV", "pc_fn", voce("servizio", n), n[:-8], -1, 1, ico, f"{'Riavviare' if a == 'active' else 'Avviare'} {n[:-8]}?", ""))
         lontano = "Per riaccenderlo bisogna staccare e riattaccare la corrente." if "Raspberry Pi" in scheda() else ""
-        avviso = lontano or ("Il deck resta scollegato finché non lo riaccendi." if ospita else "Quello che non hai salvato si perde.")
+        avviso = lontano or ("Il deck resta scollegato finché non lo riaccendi." if ospita else "I dati non salvati verranno persi.")
         for a, t, i, c in (("suspend", "Sospendi", "bedtime", "60a5fa"), ("reboot", "Riavvia", "restart_alt", "fbbf24"), ("poweroff", "Spegni", "power_settings_new", "f87171")):
             if a in self.puo():
                 r.append(("DB", "pc_fn", voce("energia", a), t, i, c, 1, f"{t[:-1] + 'ere' if a == 'suspend' else 'Riavviare' if a == 'reboot' else 'Spegnere'} {nome}?",
-                          avviso if a != "reboot" else "Quello che non hai salvato si perde." + (" Il deck torna da solo." if ospita else "")))
+                          avviso if a != "reboot" else "I dati non salvati verranno persi." + (" Il deck torna da solo." if ospita else "")))
         return r
 
 

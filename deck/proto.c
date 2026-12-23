@@ -138,9 +138,9 @@ static void copia(char *d, size_t n, const char *s) { snprintf(d, n, "%s", s ? s
 static void riga_ricevuta(char *r)
 {
 	stato_t *N = &proto_nuovo;
-	char *c[16] = { 0 };
+	char *c[20] = { 0 };          /* G ne ha 17 */
 	int n = 0;
-	for (char *p = r; n < 16; n++) {
+	for (char *p = r; n < 20; n++) {
 		c[n] = p;
 		char *t = strchr(p, '\t');
 		if (!t) { n++; break; }
@@ -184,7 +184,7 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "vetro")) copia(N->vetro, sizeof N->vetro, v);
 		else if (!strcmp(k, "casa")) {
 			char *p = c[2];
-			for (int i = 0; i < 6 && p; i++) { char *f = strchr(p, '|'); if (f) *f++ = 0; copia(N->casa[i], sizeof N->casa[0], p); p = f; }
+			for (N->n_casa = 0; N->n_casa < MAX_CASA && p; N->n_casa++) { char *f = strchr(p, '|'); if (f) *f++ = 0; copia(N->casa[N->n_casa], sizeof N->casa[0], p); p = f; }
 		}
 		else if (!strcmp(k, "ts")) N->ts = atoi(v);
 		else if (!strcmp(k, "pip_si")) N->pip_si = atoi(v);
@@ -192,6 +192,8 @@ static void riga_ricevuta(char *r)
 		else if (!strcmp(k, "gioco")) copia(N->gioco, sizeof N->gioco, v);
 		else if (!strcmp(k, "gioco_id")) copia(N->gioco_id, sizeof N->gioco_id, v);
 		else if (!strcmp(k, "gioco_amici")) copia(N->gioco_amici, sizeof N->gioco_amici, v);
+		else if (!strcmp(k, "gioco_logo")) copia(N->gioco_logo, sizeof N->gioco_logo, v);
+		else if (!strcmp(k, "gioco_logo_p")) copia(N->gioco_logo_p, sizeof N->gioco_logo_p, v);
 		else if (!strcmp(k, "gioco_perf")) copia(N->gioco_perf, sizeof N->gioco_perf, v);
 		else if (!strcmp(k, "gioco_da")) N->gioco_da = atol(v);
 		else if (!strcmp(k, "gioco_min")) N->gioco_min = atoi(v);
@@ -254,6 +256,7 @@ static void riga_ricevuta(char *r)
 		g->disco = atoi(c[10]); g->uptime = atoi(c[11]);
 		copia(g->tag, sizeof g->tag, c[12]);
 		if (n > 15) { copia(g->marchio, sizeof g->marchio, c[14]); copia(g->marchio40, sizeof g->marchio40, c[15]); }
+		copia(g->gpu, sizeof g->gpu, n > 16 ? c[16] : "");
 		/* app: nome|logo|aggiornamento,... */
 		for (char *a = n > 13 ? c[13] : NULL, *fine; a && *a && g->n_app < MAX_GAPP; a = fine) {
 			fine = strchr(a, ',');
@@ -278,6 +281,14 @@ static void riga_ricevuta(char *r)
 		int *v[] = { &N->ia_oggi_c, &N->ia_oggi_t, &N->ia_mese_c, &N->ia_mese_t, &N->ia_lav, &N->ia_corso, &N->ia_coda, &N->ia_fermi };
 		N->ia = 1;
 		for (int i = 0; i < 8; i++) *v[i] = atoi(c[i + 1]);
+	} else if (!strcmp(c[0], "O") && n >= 4 && N->n_mon < 4) {
+		copia(N->mon[N->n_mon].id, sizeof N->mon[0].id, c[1]); copia(N->mon[N->n_mon].nome, sizeof N->mon[0].nome, c[2]);
+		N->mon[N->n_mon++].lum = atoi(c[3]);
+	} else if (!strcmp(c[0], "X") && n >= 7 && N->n_wid < MAX_WID) {
+		typeof(N->wid[0]) *w = &N->wid[N->n_wid++];
+		copia(w->id, sizeof w->id, c[1]); copia(w->ico, sizeof w->ico, c[2]); copia(w->val, sizeof w->val, c[3]);
+		copia(w->nome, sizeof w->nome, c[4]); copia(w->sub, sizeof w->sub, c[5]); w->col = strtoul(c[6], NULL, 16);
+		copia(w->logo, sizeof w->logo, n > 7 ? c[7] : "");
 	} else if (!strcmp(c[0], "Q") && n >= 5 && N->n_lim < 3) {
 		copia(N->lim[N->n_lim].chi, sizeof N->lim[0].chi, c[1]); copia(N->lim[N->n_lim].nome, sizeof N->lim[0].nome, c[2]);
 		N->lim[N->n_lim].resta = atoi(c[3]); copia(N->lim[N->n_lim++].nota, sizeof N->lim[0].nota, c[4]);
@@ -301,6 +312,7 @@ static void riga_ricevuta(char *r)
 		app_t *a = &N->app[N->n_app++];
 		copia(a->id, sizeof a->id, c[1]); copia(a->nome, sizeof a->nome, c[2]); copia(a->logo, sizeof a->logo, c[3]);
 		a->attiva = atoi(c[4]);
+		a->fissa = n > 5 ? atoi(c[5]) : 1;
 	}
 }
 

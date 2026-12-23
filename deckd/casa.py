@@ -6,6 +6,23 @@ import time
 import urllib.request
 
 import pc
+
+
+def nome_scheda(n):
+    """"Ellesmere [Radeon RX 470/480/570/570X/580/580X/590]" -> "Radeon RX 470–590": senza nome in codice ne' elenco."""
+    n = n.replace("[", "").replace("]", "")
+    for marca in ("Radeon", "GeForce", "RTX", "Arc", "Quadro"):
+        if marca in n:
+            n = n[n.index(marca):]
+            break
+    if "/" in n:
+        parti = n.split("/")
+        n = f"{parti[0]}–{parti[-1].split()[0]}"
+    return n.strip()
+
+
+assert nome_scheda("Ellesmere [Radeon RX 470/480/570/570X/580/580X/590]") == "Radeon RX 470–590"
+assert nome_scheda("GA104 [GeForce RTX 3070]") == "GeForce RTX 3070"
 import proxmox
 
 
@@ -83,6 +100,7 @@ class Casa:
             self.s["srv_ok"] = 0
             return
         self.extra = extra = self.proxmenux()
+        gpu = self.gpu_passate(p, righe)
         guest = []
         for tipo, r in righe:
             vid = str(r["vmid"])
@@ -96,7 +114,8 @@ class Casa:
                           "disco": round(r["disk"] * 100 / r["maxdisk"]) if r.get("maxdisk") and r.get("disk") else -1,
                           "uptime": int(r.get("uptime", 0)) if on else 0,
                           "tag": (r.get("tags") or "").replace(";", " · "),
-                          "app": x.get("app", []), "logo": self.logo_guest(p, tipo, vid, r.get("tags"))})
+                          "app": x.get("app", []), "logo": self.logo_guest(p, tipo, vid, r.get("tags")),
+                          "gpu": gpu.get(vid, "")})
         guest.sort(key=lambda g: (g["stato"] != "running", int(g["id"])))
         self.guest = guest[:24]
         self.s.update(srv_ok=1, srv_cpu=round(st.get("cpu", 0) * 100),
@@ -105,6 +124,40 @@ class Casa:
                       srv_ram_tot=round(st["memory"]["total"] / 1073741824),
                       srv_core=(st.get("cpuinfo") or {}).get("cpus", 0),
                       srv_ver=(st.get("pveversion") or "").split("/")[1] if "/" in (st.get("pveversion") or "") else "")
+
+    def gpu_passate(self, p, righe):
+        """{vmid: nome della scheda} delle VM con una GPU passata (hostpci), dal config e dall'elenco PCI del nodo.
+        Si rilegge ogni 5 minuti: config e schede cambiano di rado. Le VM che si contendono la stessa scheda: "(condivisa)"."""
+        c = getattr(self, "gpu_cache", None)
+        if c and time.time() - c[0] < 300:
+            return c[1]
+        out = {}
+        try:
+            pci = {d["id"]: nome_scheda(d.get("device_name") or d.get("device") or "")
+                   for d in p.chiedi(f"/nodes/{p.nodo}/hardware/pci") if d.get("class", "").startswith("0x03")}   # 0x03: schede video
+            usa = {}
+            for tipo, r in righe:
+                if tipo != "qemu":
+                    continue
+                vid = str(r["vmid"])
+                conf = p.chiedi(f"/nodes/{p.nodo}/qemu/{vid}/config")
+                for k, v in conf.items():
+                    if not k.startswith("hostpci"):
+                        continue
+                    dev = str(v).split(",")[0]
+                    dev = dev if dev.count(":") == 2 else "0000:" + dev
+                    nome = next((n for i, n in pci.items() if i.startswith(dev.split(".")[0])), "")
+                    if nome:
+                        out[vid] = nome
+                        usa.setdefault(dev.split(".")[0], []).append(vid)
+            for vids in usa.values():
+                if len(vids) > 1:
+                    for v in vids:
+                        out[v] += " (condivisa)"
+        except Exception as e:
+            log("gpu passate:", repr(e))
+        self.gpu_cache = (time.time(), out)
+        return out
 
     def hb(self, metodo, percorso, dati=None, token=True):
         url = self.c["homebridge"]["url"].rstrip("/") + percorso

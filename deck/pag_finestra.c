@@ -6,7 +6,15 @@
  *   DI nome azione id acceso                    interruttore
  *   DV azione id testo spunta attivo icona domanda messaggio    voce da toccare (spunta -1 = non ne ha; con domanda chiede conferma)
  *   DB azione id testo icona colore attivo domanda messaggio    pulsante in basso
- *   DE testo                                    errore        DF chiave   fine: si mostra */
+ *   DE testo                                    errore        DF chiave   fine: si mostra
+ * Come pagina (widget, gioco, app dai riquadri: P_DETT, col tasto indietro) anche:
+ *   DC icona valore riga1 riga2 colore          riquadro grande (il meteo di adesso)
+ *   DO ora icona valore sotto                   una colonna della striscia che scorre (le prossime ore)
+ *   DG giorno icona max min sotto min_tutti max_tutti   una riga dei giorni, con la barra minima-massima
+ *   DK icona nome valore                        tessera piccola, quattro per riga
+ *   DP azione id immagine titolo sotto          copertina (la libreria dei giochi); azione "apri": apre il dettaglio id
+ *   DW immagine                                 fascia larga quanto la pagina (852), gia' a misura
+ *   DL azione id titolo sotto icona             riga a tutta larghezza da toccare (le puntate di un podcast) */
 #define FIN_VOCI 320
 #define FIN_POOL 32768
 #define FIN_TAB 12
@@ -18,7 +26,11 @@ static char fin_k[64];
 static int fin_tab;
 static lv_obj_t *fin_box, *fin_testa, *fin_schede, *fin_corpo, *fin_piede;
 
-static int fin_aperta(void) { return fin_box != NULL; }
+static int fin_pag;                 /* aperta come pagina (P_DETT) invece che sopra a tutto */
+static int fin_riapre;
+static int fin_manca;               /* un'immagine (copertina, logo) non era ancora arrivata: si ridisegna appena c'e' */              /* si chiude per aprirne un'altra: niente ritorno alla pagina di prima */
+static int fin_aperta(void) { return fin_box != NULL && !fin_pag; }
+static void su_dett_via(lv_event_t *e) { (void)e; ui_mostra_pagina(dett_da); }
 static const char *fa(const fin_voce_t *v, int i) { return fin.pool + v->a[i]; }
 
 static const char *icona_nome(const char *n)
@@ -35,6 +47,19 @@ static void chiudi_finestra(lv_event_t *e)
 	fin_box = NULL;
 	fin_k[0] = 0;
 	deck_comando("finestra", "", "0");
+	if (fin_pag && pagina == P_DETT && !fin_riapre) ui_mostra_pagina(dett_da);     /* chiusa da fuori (PC spento...): si torna indietro */
+}
+
+/* colore delle icone del meteo e dei dettagli */
+static uint32_t col_icona(const char *n)
+{
+	static const struct { const char *n; uint32_t c; } T[] = {
+		{ "sunny", 0xFBBF24 }, { "light_mode", 0xFBBF24 }, { "wb_twilight", 0xFB923C }, { "partly_cloudy_day", 0xFCD34D },
+		{ "clear_night", 0xC4B5FD }, { "rainy", 0x60A5FA }, { "umbrella", 0x60A5FA }, { "water_drop", 0x60A5FA },
+		{ "humidity_percentage", 0x60A5FA }, { "thunderstorm", 0xA78BFA }, { "weather_snowy", 0xE0F2FE }, { "eco", 0x4ADE80 },
+		{ "thermostat", 0xF87171 } };
+	for (size_t i = 0; i < sizeof T / sizeof *T; i++) if (!strcmp(T[i].n, n)) return T[i].c;
+	return 0xCBD5E1;
 }
 
 void ui_finestra_chiudi(void) { chiudi_finestra(NULL); }
@@ -61,6 +86,13 @@ static void su_voce(lv_event_t *e)
 	else deck_comando(fa(v, 0), fa(v, 1), "1");
 }
 
+static void su_poster(lv_event_t *e)
+{
+	const fin_voce_t *v = lv_event_get_user_data(e);
+	if (!strcmp(fa(v, 0), "apri")) { char k[64], t[64]; snprintf(k, sizeof k, "%s", fa(v, 1)); snprintf(t, sizeof t, "%s", fa(v, 3)); ui_finestra_apri(k, t); }
+	else deck_comando(fa(v, 0), fa(v, 1), "1");
+}
+
 static void su_azione(lv_event_t *e)
 {
 	const fin_voce_t *v = lv_event_get_user_data(e);
@@ -71,22 +103,29 @@ static void su_azione(lv_event_t *e)
 
 static void fin_mostra(void)
 {
-	int y = lv_obj_get_scroll_y(fin_corpo), xs = lv_obj_get_scroll_x(fin_schede), tab = -1, n_tab = 0;
+	int y = lv_obj_get_scroll_y(fin_corpo), xs = lv_obj_get_scroll_x(fin_schede), tab = 0, n_tab = 0;
+	for (int i = 0; i < fin.n; i++) if (fin.v[i].t == 'T') { tab = -1; break; }   /* senza schede (il meteo): tutto in vista */
 	lv_obj_clean(fin_testa);
 	lv_obj_clean(fin_schede);
 	lv_obj_clean(fin_corpo);
 	lv_obj_clean(fin_piede);
+	lv_obj_t *striscia = NULL, *giorni = NULL;     /* le voci DO e DG di fila finiscono nella stessa scheda */
+	fin_manca = 0;
 	for (int i = 0; i < fin.n; i++) {
 		const fin_voce_t *v = &fin.v[i];
 		lv_obj_t *o, *l;
+		if (v->t != 'O') striscia = NULL;
+		if (v->t != 'G') giorni = NULL;
 		if (v->t == 'H') {
 			uint32_t col = strtoul(fa(v, 5), NULL, 16);
 			const lv_image_dsc_t *d = fa(v, 6)[0] ? deck_immagine(fa(v, 6)) : NULL;
-			if (d) lv_image_set_src(lv_image_create(fin_testa), d);
-			etichetta(fin_testa, &f_s26, C_TXT, fa(v, 1));
+			fin_manca |= fa(v, 6)[0] && !d;
+			if (d) img_lato(lv_image_create(fin_testa), d, fin_pag ? 36 : 48);
+			if (fin_pag) { snprintf(dett_tit, sizeof dett_tit, "%s", fa(v, 1)); testo_crudo(titolo, dett_tit); }   /* il titolo e' quello della pagina */
+			else etichetta(fin_testa, &f_s26, C_TXT, fa(v, 1));
 			etichetta(fin_testa, &f_r20, C_TXT2, fa(v, 2));
 			if (fa(v, 3)[0]) pillola(fin_testa, 0xC4B5FD, fa(v, 3));
-			pillola(fin_testa, col, fa(v, 4));
+			if (fa(v, 4)[0]) pillola(fin_testa, col, fa(v, 4));
 			continue;
 		}
 		if (v->t == 'T') {
@@ -118,13 +157,141 @@ static void fin_mostra(void)
 			lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
 			lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 			lv_obj_set_style_pad_column(o, 10, 0);
-			etichetta(o, &i_28, col, icona_nome(fa(v, 3)));
+			const lv_image_dsc_t *im = fa(v, 3)[0] ? deck_immagine(fa(v, 3)) : NULL;   /* un logo vero (l'app da aprire), o un'icona */
+			if (im) {
+				img_lato(lv_image_create(o), im, 28);
+			} else etichetta(o, &i_28, col, icona_nome(fa(v, 3)));
 			etichetta(o, &f_s20, col, fa(v, 2));
 			if (on) { lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(o, su_azione, LV_EVENT_CLICKED, (void *)v); }
 			continue;
 		}
 		if (tab != fin_tab && v->t != 'E') continue;
-		if (v->t == 'M') {
+		if (v->t == 'C') {
+			uint32_t col = fa(v, 4)[0] ? strtoul(fa(v, 4), NULL, 16) : col_icona(fa(v, 0));
+			o = scheda(fin_corpo, 852, 150);
+			l = etichetta(o, &i_72, col, icona_nome(fa(v, 0)));
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+			l = etichetta(o, &f_b72, C_TXT, fa(v, 1));
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 108, 0);
+			l = riga1(o, &f_s26, C_TXT, 440);
+			lv_label_set_text(l, fa(v, 2));
+			lv_obj_align(l, LV_ALIGN_TOP_LEFT, 330, 14);
+			l = riga1(o, &f_r16, C_TXT2, 440);
+			lv_label_set_text(l, fa(v, 3));
+			lv_obj_align(l, LV_ALIGN_TOP_LEFT, 330, 56);
+		} else if (v->t == 'O') {
+			if (!striscia) {
+				striscia = scheda(fin_corpo, 852, 156);
+				lv_obj_set_style_pad_hor(striscia, 14, 0);
+				lv_obj_set_flex_flow(striscia, LV_FLEX_FLOW_ROW);
+				lv_obj_set_style_pad_column(striscia, 4, 0);
+				scorrevole(striscia);
+				lv_obj_set_scroll_dir(striscia, LV_DIR_HOR);
+				lv_obj_set_scrollbar_mode(striscia, LV_SCROLLBAR_MODE_OFF);
+			}
+			o = base(striscia);
+			lv_obj_set_size(o, 66, 116);
+			lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
+			lv_obj_set_flex_align(o, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+			etichetta(o, &f_r14, C_TXT2, fa(v, 0));
+			etichetta(o, &i_28, col_icona(fa(v, 1)), icona_nome(fa(v, 1)));
+			etichetta(o, &f_s20, C_TXT, fa(v, 2));
+			etichetta(o, &f_r14, 0x60A5FA, fa(v, 3));
+		} else if (v->t == 'G') {
+			if (!giorni) {
+				giorni = scheda(fin_corpo, 852, LV_SIZE_CONTENT);
+				lv_obj_set_style_pad_ver(giorni, 10, 0);
+				lv_obj_set_flex_flow(giorni, LV_FLEX_FLOW_COLUMN);
+			}
+			int mx = atoi(fa(v, 2)), mn = atoi(fa(v, 3)), a = atoi(fa(v, 5)), b = atoi(fa(v, 6));
+			o = base(giorni);
+			lv_obj_set_size(o, 812, 46);
+			l = etichetta(o, &f_s16, C_TXT, fa(v, 0));
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+			l = etichetta(o, &f_r14, 0x60A5FA, fa(v, 4));
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 120, 0);
+			l = etichetta(o, &i_28, col_icona(fa(v, 1)), icona_nome(fa(v, 1)));
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 186, 0);
+			l = etichetta(o, &f_s16, C_TXT2, "");
+			lv_label_set_text_fmt(l, "%d°", mn);
+			lv_obj_align(l, LV_ALIGN_RIGHT_MID, -462, 0);
+			lv_obj_t *t = base(o);                         /* la barra della settimana, e il tratto di questo giorno */
+			lv_obj_set_size(t, 380, 6);
+			lv_obj_align(t, LV_ALIGN_LEFT_MID, 372, 0);
+			lv_obj_set_style_radius(t, 3, 0);
+			lv_obj_set_style_bg_color(t, C(0xFFFFFF), 0);
+			lv_obj_set_style_bg_opa(t, 26, 0);
+			if (b > a) {
+				lv_obj_t *s = base(t);
+				int x0 = (mn - a) * 380 / (b - a), x1 = (mx - a) * 380 / (b - a);
+				lv_obj_set_size(s, LV_MAX(6, x1 - x0), 6);
+				lv_obj_set_x(s, x0);
+				lv_obj_set_style_radius(s, 3, 0);
+				lv_obj_set_style_bg_color(s, C(0x60A5FA), 0);
+				lv_obj_set_style_bg_grad_color(s, C(0xFBBF24), 0);
+				lv_obj_set_style_bg_grad_dir(s, LV_GRAD_DIR_HOR, 0);
+				lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+			}
+			l = etichetta(o, &f_s16, C_TXT, "");
+			lv_label_set_text_fmt(l, "%d°", mx);
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 768, 0);
+		} else if (v->t == 'L') {
+			o = base(fin_corpo);
+			lv_obj_set_size(o, 852, 66);
+			lv_obj_set_style_radius(o, 14, 0);
+			lv_obj_set_style_bg_color(o, C(0x2A3650), 0);
+			lv_obj_set_style_bg_opa(o, 160, 0);
+			lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+			lv_obj_add_event_cb(o, su_poster, LV_EVENT_CLICKED, (void *)v);
+			l = etichetta(o, &i_28, C_TXT2, icona_nome(fa(v, 4)));
+			lv_obj_align(l, LV_ALIGN_LEFT_MID, 16, 0);
+			l = riga1(o, &f_s16, C_TXT, 770);
+			lv_label_set_text(l, fa(v, 2));
+			lv_obj_set_pos(l, 60, 10);
+			l = riga1(o, &f_r14, C_TXT2, 770);
+			lv_label_set_text(l, fa(v, 3));
+			lv_obj_set_pos(l, 60, 36);
+		} else if (v->t == 'W') {
+			const lv_image_dsc_t *im = deck_immagine(fa(v, 0));
+			fin_manca |= !im;
+			o = base(fin_corpo);
+			lv_obj_set_size(o, 852, im ? (int)im->header.h : 220);
+			lv_obj_set_style_radius(o, 18, 0);
+			lv_obj_set_style_clip_corner(o, true, 0);
+			if (im) lv_image_set_src(lv_image_create(o), im);
+		} else if (v->t == 'P') {
+			const lv_image_dsc_t *im = fa(v, 2)[0] ? deck_immagine(fa(v, 2)) : NULL;
+			fin_manca |= fa(v, 2)[0] && !im;
+			int ch = im ? (int)im->header.h : 198;          /* copertine dei giochi 132x198, dei podcast quadrate */
+			o = base(fin_corpo);
+			lv_obj_set_size(o, 132, ch + 50);
+			lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+			lv_obj_add_event_cb(o, su_poster, LV_EVENT_CLICKED, (void *)v);
+			lv_obj_t *c = base(o);                          /* la copertina, o un segnaposto col nome */
+			lv_obj_set_size(c, 132, ch);
+			lv_obj_set_style_radius(c, 14, 0);
+			lv_obj_set_style_clip_corner(c, true, 0);
+			lv_obj_set_style_bg_color(c, C(0x2A3650), 0);
+			lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+			if (im) lv_image_set_src(lv_image_create(c), im);
+			else { l = etichetta(c, &i_40, C_TXT3, ICO_SPORTS_ESPORTS); lv_obj_center(l); }
+			l = riga1(o, &f_s16, C_TXT, 132);
+			lv_label_set_text(l, fa(v, 3));
+			lv_obj_set_pos(l, 0, ch + 6);
+			l = riga1(o, &f_r14, !strcmp(fa(v, 4), "In gioco") ? C_OK : C_TXT2, 132);
+			lv_label_set_text(l, fa(v, 4));
+			lv_obj_set_pos(l, 0, ch + 28);
+		} else if (v->t == 'K') {
+			o = scheda(fin_corpo, 204, 104);
+			lv_obj_set_style_pad_all(o, 16, 0);
+			l = etichetta(o, &i_28, col_icona(fa(v, 0)), icona_nome(fa(v, 0)));
+			l = riga1(o, &f_r14, C_TXT2, 130);
+			lv_label_set_text(l, fa(v, 1));
+			lv_obj_align(l, LV_ALIGN_TOP_LEFT, 38, 6);
+			l = riga1(o, &f_s20, C_TXT, 172);
+			lv_label_set_text(l, fa(v, 2));
+			lv_obj_align(l, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+		} else if (v->t == 'M') {
 			int p = atoi(fa(v, 2));
 			o = base(fin_corpo);
 			lv_obj_set_size(o, 276, 78);
@@ -196,6 +363,14 @@ static void fin_mostra(void)
 			lv_obj_set_style_pad_ver(l, 14, 0);
 		}
 	}
+	if (fin_pag) {           /* come pagina: niente spazio per schede e pulsanti che non ci sono */
+		int s = lv_obj_get_child_count(fin_schede) > 0, p = lv_obj_get_child_count(fin_piede) > 0, y0 = lv_obj_get_child_count(fin_testa) ? 44 : 0;
+		mostra(fin_schede, s);
+		mostra(fin_piede, p);
+		lv_obj_set_y(fin_schede, y0);
+		lv_obj_set_y(fin_corpo, y0 + (s ? 52 : 0));
+		lv_obj_set_height(fin_corpo, PAG_H - (y0 + (s ? 52 : 0)) - (p ? 88 : 0));
+	}
 	lv_obj_update_layout(fin_corpo);
 	lv_obj_scroll_to_y(fin_corpo, y, LV_ANIM_OFF);
 	lv_obj_update_layout(fin_schede);
@@ -205,10 +380,50 @@ static void fin_mostra(void)
 
 void ui_finestra_apri(const char *k, const char *titolo)
 {
+	int come_pag = !strncmp(k, "wid:", 4) || !strncmp(k, "gioco:", 6) || !strncmp(k, "app:", 4) || !strncmp(k, "giochi:", 7) || !strncmp(k, "gioco_lib:", 10)
+		|| !strncmp(k, "podcast:", 8) || !strncmp(k, "pod:", 4);
+	fin_riapre = 1;
 	chiudi_finestra(NULL);
+	fin_riapre = 0;
 	snprintf(fin_k, sizeof fin_k, "%s", k);
 	fin_tab = 0;
 	fin.n = 0;
+	fin_pag = come_pag;
+	if (come_pag) {           /* una pagina vera, col tasto indietro: dentro le stesse parti della finestra */
+		dett_radice = !strcmp(k, "giochi:") || !strcmp(k, "podcast:");
+		if (dett_radice) dett_da = k[1] == 'i' ? P_GIOCHI : P_PODCAST;   /* dal dettaglio, indietro torna alla libreria */
+		else if (pagina != P_DETT) dett_da = pagina;
+		snprintf(dett_tit, sizeof dett_tit, "%s", titolo);
+		fin_box = base(contenuto[P_DETT]);
+		lv_obj_set_size(fin_box, PAG_W, PAG_H);
+		fin_testa = base(fin_box);
+		lv_obj_set_size(fin_testa, PAG_W, 40);
+		lv_obj_set_flex_flow(fin_testa, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(fin_testa, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		lv_obj_set_style_pad_column(fin_testa, 12, 0);
+		fin_schede = base(fin_box);
+		lv_obj_set_size(fin_schede, PAG_W, 49);
+		lv_obj_set_flex_flow(fin_schede, LV_FLEX_FLOW_ROW);
+		scorrevole(fin_schede);
+		lv_obj_set_scroll_dir(fin_schede, LV_DIR_HOR);
+		fin_corpo = base(fin_box);
+		lv_obj_set_size(fin_corpo, PAG_W, PAG_H);
+		lv_obj_set_style_pad_hor(fin_corpo, (PAG_W - 852) / 2, 0);
+		lv_obj_set_style_pad_bottom(fin_corpo, 14, 0);
+		lv_obj_set_style_pad_column(fin_corpo, 12, 0);
+		lv_obj_set_style_pad_row(fin_corpo, 12, 0);
+		lv_obj_set_flex_flow(fin_corpo, LV_FLEX_FLOW_ROW_WRAP);
+		scorrevole(fin_corpo);
+		fin_piede = base(fin_box);
+		lv_obj_set_size(fin_piede, PAG_W, 88);
+		lv_obj_align(fin_piede, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+		lv_obj_set_flex_flow(fin_piede, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(fin_piede, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		lv_obj_set_style_pad_column(fin_piede, 12, 0);
+		ui_mostra_pagina(P_DETT);
+		deck_comando("finestra", k, "1");
+		return;
+	}
 	fin_box = base(lv_screen_active());   /* non lv_layer_top: li' LVGL ridisegnerebbe anche la pagina coperta */
 	lv_obj_set_size(fin_box, 1024, 600);
 	lv_obj_set_style_bg_color(fin_box, C(0), 0);
@@ -264,7 +479,7 @@ void ui_finestra_riga(char **c, int n)
 	fin_t *f = &fin_n;
 	if (!strcmp(c[0], "DF")) {
 		int nostra = fin_box && n > 1 && !strcmp(c[1], fin_k);
-		if (nostra && f->n && !dito_giu() && !lv_obj_is_scrolling(fin_corpo) && (fin.n != f->n || fin.np != f->np || memcmp(fin.pool, f->pool, f->np))) {
+		if (nostra && f->n && !dito_giu() && !lv_obj_is_scrolling(fin_corpo) && (fin_manca || fin.n != f->n || fin.np != f->np || memcmp(fin.pool, f->pool, f->np))) {
 			fin = *f;
 			fin_mostra();
 		}

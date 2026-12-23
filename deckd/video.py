@@ -15,7 +15,7 @@ def comando(nodo, misura):
     return ["gst-launch-1.0", "-q", "pipewiresrc", f"path={int(nodo)}", "do-timestamp=true", "!", "queue", "max-size-buffers=1", "leaky=downstream", "!",
             "videorate", "drop-only=true", "max-rate=30", "!", "videoconvertscale", "add-borders=true", "!",
             f"video/x-raw,format=I420,width={misura[0]},height={misura[1]},pixel-aspect-ratio=1/1,colorimetry=bt709", "!",
-            "jpegenc", f"quality={80}", "!", "fdsink", "fd=1", "sync=false"]
+            "jpegenc", f"quality={88}", "!", "fdsink", "fd=1", "sync=false"]
 
 
 def dividi(resto, pezzo):

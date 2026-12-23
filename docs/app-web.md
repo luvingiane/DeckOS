@@ -26,3 +26,11 @@ Una voce in `app_web` nella configurazione di deckd (o fornita da un modulo, com
 ## Limiti
 - Niente audio della pagina (il browser e' muto). Niente tastiera.
 - Il canale video e' solo sul cavo (192.168.7.x): in WiFi le app web non si aprono.
+
+## Finestre del PC col dito (solo Linux, KDE)
+"Guarda sul deck" mostra una finestra del desktop a tutto schermo (cattura di KWin, `cattura/cattura.c`). Ora la si
+comanda col dito: il box manda i tocchi (`finestra_tocco`), deckd li riporta nelle coordinate della finestra (che sul
+box e' ridotta con le bande) e li passa a `casa-tocco` (`cattura/tocco.c`), che muove il puntatore del PC e preme il
+tasto sinistro. KWin concede l'input finto per eseguibile (`casa-tocco.desktop`, `make -C cattura installa`), e
+casa-tocco sa fare solo questo. Al primo tocco la finestra passa in primo piano. La X in alto a destra torna al deck.
+Le finestre ridotte a icona non si guardano ne' si toccano. Effetto collaterale: il mouse del PC si sposta.

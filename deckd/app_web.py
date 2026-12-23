@@ -46,8 +46,20 @@ def browser():
     return None
 
 
+def ycbcr709(im):
+    """RGB -> YCbCr BT.709 a gamma ridotta (16-235), cio' che lo strato video del box si aspetta (strato_video.h, come
+    il PiP che esce da GStreamer). Pillow da solo userebbe BT.601 a gamma piena: neri schiacciati e tinte spostate."""
+    import numpy as np
+    from PIL import Image
+    r, g, b = (np.asarray(im, dtype=np.float32) / 255).transpose(2, 0, 1)
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    cb, cr = (b - y) / 1.8556, (r - y) / 1.5748
+    p = [np.clip(np.rint(v), 0, 255).astype(np.uint8) for v in (16 + 219 * y, 128 + 224 * cb, 128 + 224 * cr)]
+    return Image.merge("YCbCr", [Image.fromarray(x) for x in p])
+
+
 def jpeg_box(dati, misura):
-    """Un fotogramma del browser (JPEG o PNG) nel formato del box: misura esatta, JPEG baseline 4:2:0."""
+    """Un fotogramma del browser (JPEG o PNG) nel formato del box: misura esatta, JPEG baseline 4:2:0 in BT.709."""
     from PIL import Image
     im = Image.open(io.BytesIO(dati)).convert("RGB")
     if im.size != tuple(misura):
@@ -56,7 +68,7 @@ def jpeg_box(dati, misura):
         tela.paste(im, ((misura[0] - im.width) // 2, (misura[1] - im.height) // 2))
         im = tela
     b = io.BytesIO()
-    im.save(b, "JPEG", quality=82, subsampling=2, progressive=False, optimize=False)
+    ycbcr709(im).save(b, "JPEG", quality=93, subsampling=2, progressive=False, optimize=False)   # YCbCr: Pillow non converte
     return b.getvalue()
 
 
@@ -115,7 +127,8 @@ class Sessione:
         self.cdp("Page.enable")
         self.cdp("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
         self.cdp("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=1)
-        self.cdp("Page.startScreencast", format="jpeg", quality=85, maxWidth=w, maxHeight=h, everyNthFrame=1)
+        # PNG dal browser: nessuna perdita prima della nostra codifica (una sola compressione, non due)
+        self.cdp("Page.startScreencast", format="png", maxWidth=w, maxHeight=h, everyNthFrame=1)
         threading.Thread(target=self._leggi, daemon=True).start()
         self.log(f"app {self.app['id']}: aperta ({self.app['url']}) nel browser senza finestra")
         return True

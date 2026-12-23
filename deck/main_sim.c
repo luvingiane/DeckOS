@@ -121,6 +121,12 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	char nome[64];
+	if (getenv("MONITOR")) {        /* piu' monitor finti, per la pagina Schermi */
+		const char *n[] = { "27E40", "LG UltraGear", "Dell U2723QE" };
+		S.n_mon = 3; S.monitor_ok = 1;
+		for (int i = 0; i < 3; i++) { snprintf(S.mon[i].id, sizeof S.mon[i].id, "display%d", i); snprintf(S.mon[i].nome, sizeof S.mon[i].nome, "%s", n[i]); S.mon[i].lum = 30 + 25 * i; }
+		ui_aggiorna(&S);
+	}
 	for (int i = 0; i < ui_num_pagine(); i++) {
 		ui_mostra_pagina(i);
 		snprintf(nome, sizeof nome, "%s%d-%s", pre, i, ui_nome_pagina(i));
@@ -165,6 +171,24 @@ int main(int argc, char **argv)
 	snprintf(nome, sizeof nome, "%sx-in-arrivo", pre);
 	salva(nome);
 	S.arr_id[0] = 0;
+	if (getenv("DETTAGLIO")) {      /* righe D... a tab in un file (prima la DET): la pagina di dettaglio */
+		S.arr_id[0] = 0; S.voce = 0; ui_aggiorna(&S); avanza(300);
+		FILE *fd = fopen(getenv("DETTAGLIO"), "r");
+		char r[1024], *c[10], k[64] = "";
+		int primo = 1;
+		while (fd && fgets(r, sizeof r, fd)) {
+			r[strcspn(r, "\n")] = 0;
+			int n = 0;
+			for (char *p = r; p && n < 10; ) { c[n++] = p; p = strchr(p, '\t'); if (p) *p++ = 0; }
+			if (primo) { snprintf(k, sizeof k, "%s", c[1]); ui_finestra_apri(k, n > 2 ? c[2] : ""); primo = 0; }
+			ui_finestra_riga(c, n);
+		}
+		if (fd) fclose(fd);
+		char *f[] = { "DF", k };
+		ui_finestra_riga(f, 2);
+		avanza(400); snprintf(nome, sizeof nome, "%sx-dettaglio", pre); salva(nome);
+		ui_prova_scorri(); avanza(3500); snprintf(nome, sizeof nome, "%sx-dettaglio2", pre); salva(nome);
+	}
 	if (getenv("GIOCO")) { S.titolo[0] = 0; S.in_riproduzione = 0; S.voce = S.n_pers = 0; snprintf(S.gioco, sizeof S.gioco, "%s", getenv("GIOCO")); snprintf(S.gioco_perf, sizeof S.gioco_perf, "CPU 45%% 61 °C · GPU 80%% 67 °C · 60 fps"); S.gioco_da = time(NULL) - 4980; S.gioco_min = 5466;
 		ui_mostra_pagina(0); ui_aggiorna(&S); snprintf(nome, sizeof nome, "%sx-gioco", pre); salva(nome);
 		snprintf(S.titolo, sizeof S.titolo, "Brano di prova"); snprintf(S.artista, sizeof S.artista, "Artista"); S.in_riproduzione = 1; S.voce = 1; S.voce_da = time(NULL) - 300; S.n_pers = 3;
@@ -175,6 +199,7 @@ int main(int argc, char **argv)
 		ui_video_solo(1); sotto = getenv("SOTTO"); snprintf(nome, sizeof nome, "%sx-pip-solo", pre); salva(nome); sotto = NULL; ui_video_solo(0);
 		S.pip[0] = 0; }
 	if (S.n_lettori > 1) { ui_mostra_pagina(0); ui_aggiorna(&S); ui_prova_lettori(1); avanza(300); snprintf(nome, sizeof nome, "%sx-lettori", pre); salva(nome); ui_prova_lettori(0); avanza(300); }
+	if (S.n_uscite > 1) { ui_mostra_pagina(0); ui_aggiorna(&S); ui_prova_uscite(); avanza(300); snprintf(nome, sizeof nome, "%sx-uscite", pre); salva(nome); ui_prova_lettori(0); avanza(300); }
 	/* il PC si spegne: modalità ridotta */
 	S.collegato = 0;
 	ui_aggiorna(&S);

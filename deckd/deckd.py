@@ -34,6 +34,10 @@ import limiti
 import steam
 import app_web
 import prestazioni
+import widget
+import giochi
+import schermi
+import podcast
 import video
 import pc
 # su una macchina senza schermo collegato (un Raspberry, un server) queste librerie possono mancare: resta il resto,
@@ -79,22 +83,27 @@ CONF = CONF_DIR / "config.json"
 DATI = CONF_DIR / "dati" if WIN else Path.home() / ".local" / "share" / "carplay-deck"
 PORTA = 8765
 BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio", "airplay_s", "vetro_modo")
-CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio"]   # i riquadri di Casa: quattro, sei in griglia 2x3   # impostazioni del box, non del PC: uguali su ogni deckd
+CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio", "ia", "opzioni"]   # i riquadri di Casa, a pagine da 4, 6 (2x3) o 8 (2x4)
+CASA_MAX = 24   # impostazioni del box, non del PC: uguali su ogni deckd
 
 CONFIG_BASE = {
+    "meteo": ["Rossano", "Roma"],    # widget del meteo in Casa: un riquadro per luogo (nome di citta', Open-Meteo)
+    "calendari": [],                 # oltre a quelli di KDE: [{"nome": "Google", "url": "https://.../basic.ics"}] (link privati: restano qui)
+    "messaggi": {"telegram": {"nome": "Telegram", "cerca": ["telegram"], "colore": "38bdf8", "desktop": "org.telegram.desktop"},
+                 "whatsapp": {"nome": "WhatsApp", "cerca": ["zapzap", "whatsapp", "whatsie"], "colore": "4ade80", "desktop": "com.rtosta.zapzap"}},
     "modo_rete": "auto",
     "spegnimento_s": 60,
     "lum_box": 80,
     "lingua": "it",                  # lingua del deck: "it" o "en"
     "fuso": "",                      # fuso orario del box (es. Europe/Rome): vuoto = quello di questo PC
-    "casa": ["luci", "server", "app", "schermi", "pc", "audio"],   # riquadri di Casa: pagine, app:id, luce:id, guest:tipo:id
+    "casa": list(CASA_BASE),   # riquadri di Casa: pagine, app:id, luce:id, guest:tipo:id
     "casa_disp": "riga",
     "pausa_s": 600,                  # dopo quanto, in pausa, Casa torna all'orologio (0 = mai)
     "airplay_s": 900,
     "vetro_modo": "ovunque",         # vetro sfocato: "ovunque", "dock" (solo la dock), "no"                # dopo quanto, senza suonare, la sessione AirPlay di qui si chiude (0 = mai)
     "dock_nascoste": [],             # pagine tolte dalla dock da Opzioni (luci, server, ...)
     "sfondo_si": True,               # lo sfondo scelto nell'hub, quando non suona niente
-    "orologio": "centro",            # Casa a griglia, a riposo: ora e data "centro" o "basso"             # Casa: riquadri in "riga" sotto al player, o in griglia "2x2" / "2x3" accanto
+    "orologio": "centro",            # Casa a griglia, a riposo: ora e data "centro" o "basso"             # Casa: riquadri in "riga" sotto al player, o in griglia "2x3" / "2x4" accanto
     "nome_pc": "",          # vuoto: il nome host del PC
     "server": {"nome": "Server", "lan": "", "tailscale": "",
                "utente": "root", "chiave": "~/.ssh/id_ed25519", "nodo": "pve", "proxmenux_porta": 8008,
@@ -230,6 +239,13 @@ class Deck(Casa):
             self.da_un_altro, self.novita, lambda _: salva_config(self.c), log, self.finestra_pc)
         self.scaricando = set()
         self.limiti = limiti.Limiti(CONF_DIR, self.avvisa, log=log)
+        for k, v in CONFIG_BASE["messaggi"].items():      # le voci nuove (desktop) anche nelle configurazioni di prima
+            for kk, vv in v.items():
+                self.c["messaggi"].setdefault(k, {}).setdefault(kk, vv)
+        self.meteo, self.calendario = widget.Meteo(), widget.Calendario()
+        self.messaggi = widget.Messaggi(self.c["messaggi"], CONF_DIR / "messaggi.json")
+        self.loghi_wid, self.giochi_lib = {}, []
+        self.podcast = podcast.Podcast(CONF_DIR / "podcast.json", log)
         self.scritture = set()     # per ogni box collegato: manda una riga
         self.gioco, self.gioco_letto = None, -9.0
         self.scelta = {}           # app -> finestra scelta dal deck
@@ -290,7 +306,7 @@ class Deck(Casa):
         if az == "pc_fn":              # solo cio' che la sua scheda ha appena offerto
             return self.funzione(id_) if self.offerte.get(id_, ("",))[0] == "pc" else "Riapri la finestra e riprova"
         if az == "media" and not isinstance(self.lettori, SenzaDesktop):
-            e = self.lettori.comando(id_)   # sempre il lettore di qui: mai rimbalzato a un terzo computer
+            e = self.podcast.comando(id_) if self.s.get("player") == "Podcast" and self.podcast.attivo() else self.lettori.comando(id_)   # sempre il lettore di qui: mai rimbalzato a un terzo computer
             time.sleep(0.3)
             self.media()
             self.pubblica()                 # chi l'ha chiesto vede subito il nuovo stato
@@ -411,6 +427,9 @@ class Deck(Casa):
                 continue
             if d["id"] != mio and d.get("vivo") and d.get("comandabile") and (au.get("play") or solo) \
                     and au.get("player") == "AirPlay" and au.get("titolo"):
+                if getattr(self, "remoto_visto", None) != d["id"]:
+                    self.remoto_visto = d["id"]
+                    log("AirPlay altrove:", d["id"], d["nome"], d.get("so", ""), "ultimo", d.get("ultimo"), au.get("titolo"), au.get("play"))
                 arte = f"data:image/jpeg;base64,{au['arte']}" if au.get("arte") else ""
                 pos = au.get("pos", -1)
                 if pos >= 0 and au.get("play"):    # avanza da quando l'altro computer l'ha letta
@@ -451,6 +470,9 @@ class Deck(Casa):
         if locale:
             self.lettori.forza = sc[4:] if sc.startswith("loc:") else None
         a = self.lettori.attuale() if locale else None
+        pod = self.podcast.stato() if locale else None      # la puntata in corso e' un lettore come gli altri
+        if pod and (pod["suona"] or not (a and a["suona"])):
+            a = pod
         self.remoto = None
         if sc.startswith("pc:"):   # scelto a mano sul box: quello, finche' c'e'
             altro, r = self.airplay_altrove(sc[3:])
@@ -497,6 +519,8 @@ class Deck(Casa):
             self.gioco_misure = prestazioni.misure(self.macchina, self.fps_gioco()) if self.gioco else None
             self.s["gioco_perf"] = prestazioni.sintesi(self.gioco_misure) if self.gioco_misure else ""
         g = self.gioco or {}
+        self.s["gioco_logo"] = self.logo_gioco(g.get("logo", ""), (316, 130), "g")      # nel player: prima dei tasti del gioco
+        self.s["gioco_logo_p"] = self.logo_gioco(g.get("logo", ""), (290, 64), "j")     # nella scheda del gioco
         self.s.update(gioco=g.get("nome", ""), gioco_id=g.get("id", ""), gioco_da=g.get("da", 0), gioco_min=g.get("minuti", 0),
                       gioco_amici=steam.elenco((self.casa_hub() or {}).get("amici", {}).get(g.get("id"), [])))
         self.aggiorna_sfondo()
@@ -523,7 +547,7 @@ class Deck(Casa):
             return
         k = immagini.chiave("", dati)
         tieni = self.fisso["chiavi"] if self.fisso else set()
-        for vecchia in [x for x in self.img if x[0] in "hsvtqp" and x not in tieni]:   # del brano di prima non serve piu' niente
+        for vecchia in [x for x in self.img if x[0] in "hsvtqpo" and x not in tieni]:   # del brano di prima non serve piu' niente
             del self.img[vecchia]
         self.img["h" + k], self.img["s" + k] = arte, sf
         for n, v in vetri.items():
@@ -532,19 +556,17 @@ class Deck(Casa):
 
     def metti_img(self, k, im):
         if k not in self.img:
-            if len(self.img) > 80:
+            if len(self.img) > 140:      # 30 copertine dei giochi, loghi, icone
                 for vecchia in [x for x in self.img if x[0] not in "hs"][:20]:
                     del self.img[vecchia]
             self.img[k] = (im.width, im.height, "A", immagini.bgra(im))
 
     def monitor(self):
-        rc, out = esegui(["ddcutil", "getvcp", "10", "--brief", "--display", str(self.c["monitor"]["display"])], 15)
-        if rc == 0 and out.startswith("VCP 10"):
-            v = out.split()
-            self.s["lum_monitor"] = round(int(v[3]) * 100 / max(1, int(v[4])))
-            self.s["monitor_ok"] = 1
-        else:
-            self.s["monitor_ok"] = 0
+        """Tutti i monitor (deckd/schermi.py); lum_monitor e monitor_ok restano per i box di prima."""
+        self.monitori = schermi.elenco()
+        self.s["monitor_ok"] = int(bool(self.monitori))
+        if self.monitori:
+            self.s["lum_monitor"] = self.monitori[0]["lum"]
 
     def app_fissate(self):
         """Le app fissate nella dock di noctalia, o nella barra delle applicazioni di Plasma."""
@@ -578,38 +600,71 @@ class Deck(Casa):
             self.app = [{"id": "gta", "nome": gta.NOME, "logo": "", "attiva": 2 if self.gta.processo() else 0}] if self.gta else []
             return
         if not self.app_def or time.time() - getattr(self, "app_letto", 0) > 300:
-            defs = self.app_fissate() if self.c["app"] == "auto" else list(self.c["app"])
+            # le app scelte dal box (id dei .desktop); "auto": quelle fissate nella dock di noctalia o di Plasma
+            defs = self.app_fissate() if self.c["app"] == "auto" else [x for x in map(self.app_da_id, self.c["app"]) if x]
             defs += self.c.get("app_extra", [])
             for d in defs:
-                d.setdefault("logo", "")
-                if d.get("icona") and not d["logo"]:
-                    png = immagini.png_icona(d["icona"])
-                    if png:
-                        try:
-                            k = "a" + immagini.chiave("", png)
-                            self.metti_img(k, immagini.logo(png, 56))
-                            d["logo"] = k
-                        except Exception:
-                            pass
-            self.app_def, self.app_letto = defs[:12], time.time()
-        # le unita' systemd di sessione dicono da quale file .desktop viene ogni app aperta; pgrep per le altre
-        _, out = esegui(["systemctl", "--user", "list-units", "app-*", "--state=running", "--plain", "--no-legend"], 3)
-        unita = {id_unita(u.split()[0]) for u in out.splitlines() if u.strip()}
-        processi = set()
-        for p in Path("/proc").glob("[0-9]*/comm"):
-            try:
-                processi.add(p.read_text().strip())
-            except OSError:
-                pass                   # finito nel frattempo
+                self.app_logo(d)
+            self.app_def, self.app_letto = defs[:24], time.time()
+        # aperta = ha una finestra (anche ridotta): un processo in background (Bazaar, i servizi) non conta
         app = []
         for a in self.app_def:
-            su = a["id"] in unita or a.get("processo", a["id"])[:15] in processi
             w = self.finestre.di(a)
-            su = 2 if any(x["attiva"] for x in w) else int(su or bool(w))      # 2 = in primo piano
-            app.append({"id": a["id"], "nome": a["nome"], "logo": a.get("logo", ""), "attiva": su})
+            app.append({"id": a["id"], "nome": a["nome"], "logo": a.get("logo", ""), "attiva": 2 if any(x["attiva"] for x in w) else int(bool(w)), "fissa": 1})
+        # e quelle aperte che non sono nell'elenco: si vedono in "In esecuzione"
+        for w in self.finestre.elenco:
+            k = w["app"] or w["classe"]
+            if not k or w["pip"] or any(x["id"].lower() in (w["app"].lower(), w["classe"].lower()) for x in app):
+                continue
+            a = self.app_da_id(k)
+            if not a or any(x["id"] == a["id"] for x in app):
+                continue
+            self.app_logo(a)
+            app.append({"id": a["id"], "nome": a["nome"], "logo": a["logo"], "attiva": 2 if w["attiva"] else 1, "fissa": 0})
         if any(w["pip"] for w in self.finestre.elenco) and video.cattura_presente():
             app.insert(0, {"id": "pip", "nome": "Video in PiP", "logo": self.logo_pip(), "attiva": 0})
         self.app = app
+
+    def app_da_id(self, x):
+        """Un'app dal suo .desktop (id o voce di configurazione); in memoria: le finestre lo chiedono ogni 3 secondi."""
+        if isinstance(x, dict):
+            return x
+        c = self.__dict__.setdefault("desktop_cache", {})
+        if x not in c:
+            p = immagini.trova_desktop(x) if immagini else None
+            c[x] = immagini.leggi_desktop(p) if p else None
+        return dict(c[x]) if c[x] else None
+
+    def app_logo(self, d):
+        d.setdefault("logo", "")
+        if d.get("icona") and not d["logo"]:
+            png = immagini.png_icona(d["icona"])
+            if png:
+                try:
+                    k = "a" + immagini.chiave("", png)
+                    self.metti_img(k, immagini.logo(png, 56))
+                    d["logo"] = k
+                except Exception:
+                    pass
+
+    def app_installate(self):
+        """Le app con un .desktop da mostrare (non NoDisplay), per nome: per aggiungerle dal box."""
+        visti, out = set(), []
+        for c in immagini.CARTELLE_DESKTOP if immagini else []:
+            for p in sorted(c.glob("*.desktop")):
+                if p.stem in visti:
+                    continue
+                try:
+                    t = p.read_text(errors="replace")
+                except OSError:
+                    continue
+                if re.search(r"^(NoDisplay|Hidden)\s*=\s*true", t, re.M | re.I) or "[Desktop Entry]" not in t:
+                    continue
+                d = immagini.leggi_desktop(p)
+                if d:
+                    visti.add(p.stem)
+                    out.append(d)
+        return sorted(out, key=lambda d: d["nome"].lower())
 
     def logo_pip(self):
         if "apip" not in self.img:
@@ -647,6 +702,8 @@ class Deck(Casa):
         """Esegue un comando del box. Torna None, oppure il testo da mostrare se non e' riuscito."""
         if az == "app_tocco":                  # 30 al secondo mentre si trascina: niente log, subito al browser
             return self.app_web.tocco(id_, val)
+        if az == "finestra_tocco":             # i tocchi sulla finestra guardata a tutto schermo ("Guarda sul deck")
+            return self.tocco_finestra(id_, val)
         log("comando", az, id_, val)
         if WIN and az in ("volume", "muto"):
             try:
@@ -665,7 +722,13 @@ class Deck(Casa):
                 if not e and id_ == "play_pausa":   # finche' il suo stato non torna dall'hub
                     self.remoto_atteso = (self.remoto, int(not self.s.get("play")), time.monotonic() + 8)
                 return e
+            if self.s.get("player") == "Podcast" and self.podcast.attivo():
+                return self.podcast.comando(id_)
             return self.lettori.comando(id_)
+        elif az == "podcast_play":
+            self.podcast.suona(id_)
+        elif az == "podcast_ferma":
+            self.podcast.ferma()
         elif az == "lettore" and any(x["k"] == id_ for x in self.lettori_casa()):
             self.lettore_scelto, self.scelto_suona = id_, time.monotonic()   # 20 s per farlo partire prima che decada
         elif az == "uscita" and any(u["id"] == id_ for u in self.uscite):
@@ -673,10 +736,16 @@ class Deck(Casa):
             _, out = esegui(["pactl", "list", "short", "sink-inputs"])
             for riga in out.splitlines():
                 esegui(["pactl", "move-sink-input", riga.split()[0], id_])
-        elif az == "lum_monitor":
-            rc, _ = esegui(["ddcutil", "setvcp", "10", str(max(0, min(100, int(val)))), "--display",
-                            str(self.c["monitor"]["display"])], 15)
-            if rc:
+        elif az == "lum_monitor":         # id: un monitor; vuoto: tutti insieme
+            ok = 0
+            for m in getattr(self, "monitori", []):
+                if id_ in ("", m["id"]):
+                    try:
+                        schermi.imposta(m["id"], val)
+                        m["lum"], ok = int(val), ok + 1
+                    except Exception as e:
+                        log("monitor", m["id"], e)
+            if not ok:
                 return "Il monitor non risponde"
             self.s["lum_monitor"] = int(val)
         elif az in ("lum_box", "spegnimento", "modo_rete", "lingua", "casa_disp", "pausa_s", "dock", "sfondo_si", "orologio", "airplay_s", "vetro_modo"):
@@ -696,7 +765,7 @@ class Deck(Casa):
                 self.c["dock_nascoste"] = n + ([id_] if val == "0" else [])
             elif az == "lingua" and val in ("it", "en"):
                 self.c["lingua"] = val
-            elif az == "casa_disp" and val in ("riga", "2x2", "2x3"):
+            elif az == "casa_disp" and val in ("riga", "2x3", "2x4"):
                 self.c["casa_disp"] = val
             elif az == "modo_rete" and val in ("auto", "lan", "tailscale"):
                 self.c["modo_rete"] = val
@@ -717,11 +786,15 @@ class Deck(Casa):
             else:
                 self.c["nomi_uscite"].pop(id_, None)
             salva_config(self.c)
-        elif az == "casa":             # un riquadro di Casa: quale (0-5) e cosa mostra
-            if id_ not in ("0", "1", "2", "3", "4", "5") or not re.fullmatch(r"[^\s|]{1,90}", val):
+        elif az == "casa":             # un riquadro di Casa: quale (0-23) e cosa mostra; "" = vuoto (il box mostra +)
+            if not id_.isdigit() or int(id_) >= CASA_MAX or not re.fullmatch(r"[^\s|]{0,90}", val):
                 return "Riquadro non valido"
-            self.c["casa"] = (self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]
-            self.c["casa"][int(id_)] = val
+            l, i = list(self.c["casa"]), int(id_)
+            l += [""] * (i + 1 - len(l))
+            l[i] = val
+            while l and not l[-1]:
+                l.pop()
+            self.c["casa"] = l
             salva_config(self.c)
             self.allinea_box(True)
         elif az == "pip":
@@ -734,6 +807,20 @@ class Deck(Casa):
             return self.gta.agisci("chiudi") if val == "chiudi" else None if self.gioco else self.gta.agisci("avvia")
         elif WIN and self.gta and az in ("app_avvia", "app_chiudi") and id_ == "gta":
             return self.gta.agisci("avvia" if az == "app_avvia" else "chiudi") if (az == "app_chiudi") == bool(self.gioco) else None
+        elif az in ("app_togli", "app_metti"):     # l'elenco delle app lo sceglie il box
+            if self.c["app"] == "auto":
+                self.c["app"] = [a["id"] for a in self.app_def if not a.get("web")]
+            l = [x if isinstance(x, str) else x.get("id", "") for x in self.c["app"]]
+            l = [x for x in l if x != id_]
+            if az == "app_metti":
+                if not self.app_da_id(id_):
+                    return "App non trovata"
+                l.append(id_)
+            self.c["app"] = l[:24]
+            salva_config(self.c)
+            self.app_def = []                     # si rilegge al prossimo giro
+        elif az == "gioco_chiudi":       # il pulsante della pagina del gioco manda sempre "1"
+            return self.comando("gioco", id_, "chiudi")
         elif az == "gioco" and self.gioco:
             w = [x for x in self.finestre.elenco if x["classe"] == f"steam_app_{self.gioco['id']}" or x["titolo"].strip() == self.gioco["nome"]
                  or funzioni.discende(x["pid"], self.gioco["pid"])]
@@ -747,6 +834,15 @@ class Deck(Casa):
             return self.funzione(k) if a == self.hub.io["id"] else self.hub.chiedi(t="cmd", a=a, az="pc_fn", id=k, val="1").get("e")
         elif az == "app_fn":
             return self.funzione(id_)
+        elif az == "gioco_avvia" and id_.isdigit():   # dalla pagina Giochi: lo avvia Steam (le scorciatoie hanno l'id a 64 bit)
+            g = next((x for x in self.giochi_lib if x["id"] == id_), None)
+            if not g:
+                return "Gioco non trovato"
+            uri = f"steam://rungameid/{(int(id_) << 32) | 0x02000000 if g['scorciatoia'] else id_}"
+            if WIN:
+                os.startfile(uri)
+            else:
+                subprocess.Popen(["steam", "-silent", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         elif az == "app_avvia" and id_ == "pip":
             w = next((x for x in self.finestre.elenco if x["pip"]), None)
             if w and w["ridotta"]:
@@ -818,9 +914,250 @@ class Deck(Casa):
             return int((self.gta.j or {}).get("fps") or 0) if self.gta and self.gta.collegata() else 0
         return prestazioni.fps_mangohud()
 
+    # ---------------------------------------------------------------- widget di Casa (deckd/widget.py)
+    def widget_aggiorna(self):
+        """Ogni 5 minuti il calendario, ogni 15 il meteo."""
+        if time.time() - getattr(self, "meteo_t", 0) > 880:
+            self.meteo.aggiorna(self.c["meteo"])
+            self.meteo_t = time.time()
+        self.calendario.aggiorna(widget.fonti_kde() + [(x["nome"], x["url"]) for x in self.c["calendari"]])
+
+    def logo_gioco(self, percorso, lato, pre):
+        """Il logo di Steam del gioco (la scritta del titolo), gia' alla misura in cui il box lo mostra (lato: larghezza e
+        altezza massime): il box non ridimensiona. pre distingue le misure (player, scheda)."""
+        if not percorso or not immagini:
+            return ""
+        try:
+            chiave = pre + immagini.chiave("", Path(percorso).read_bytes())
+            if chiave not in self.img:
+                from PIL import Image
+                im = Image.open(percorso).convert("RGBA")
+                im = im.crop(im.getchannel("A").getbbox() or (0, 0, *im.size))
+                im.thumbnail(lato, Image.LANCZOS)
+                self.metti_img(chiave, im)
+            return chiave
+        except Exception as e:
+            log("logo del gioco:", e)
+            return ""
+
+    def logo_wid(self, k):
+        """Il logo vero dell'app di messaggi (dal suo .desktop), come le app della dock. "" se non c'e'."""
+        if k in self.loghi_wid and self.loghi_wid[k] in self.img:
+            return self.loghi_wid[k]
+        self.loghi_wid[k] = ""
+        try:
+            p = immagini.trova_desktop(self.c["messaggi"][k].get("desktop", ""))
+            d = immagini.leggi_desktop(p) if p else None
+            png = immagini.png_icona(d["icona"]) if d and d.get("icona") else None
+            if png:
+                self.loghi_wid[k] = "a" + immagini.chiave("", png)
+                self.metti_img(self.loghi_wid[k], immagini.logo(png, 40))
+        except Exception as e:
+            log("logo del widget", k, e)
+        return self.loghi_wid[k]
+
+    def widget_righe(self):
+        """(id, icona, valore, nome, sotto, colore, logo) per le righe X del box."""
+        r = [(k, *self.meteo.riga(n), "") for k, n in self.meteo.ids().items()]
+        r.append(("calendario", *self.calendario.riga(), ""))
+        presenti = [f"{a['id']} {a['nome']}" for a in self.app]
+        r += [(k, *self.messaggi.riga(k), self.logo_wid(k)) for k in self.messaggi.ids(presenti)]
+        return r
+
+    def finestra_widget(self, chiave, resto):
+        if resto.startswith("meteo-") and resto in self.meteo.ids():
+            return self.meteo.finestra(chiave, self.meteo.ids()[resto])
+        if resto == "calendario":
+            return self.calendario.finestra(chiave)
+        if resto in self.c["messaggi"]:
+            r = self.messaggi.finestra(chiave, resto)
+            r[0] = (*r[0], self.logo_wid(resto))
+            p = immagini.trova_desktop(self.c["messaggi"][resto].get("desktop", "")) if immagini else None
+            if p:
+                r.append(("DB", "app_avvia", p.stem, f"Apri {self.c['messaggi'][resto]['nome']}", self.logo_wid(resto) or "apps", self.c["messaggi"][resto].get("colore", "60a5fa"), 1, "", ""))
+            return r
+        return [("DE", "Widget non disponibile")]
+
+    # ---------------------------------------------------------------- pagina Giochi (deckd/giochi.py)
+    def poster(self, g):
+        """La copertina verticale di Steam a 132x198, gia' a misura per la griglia del box. Se manca: l'immagine larga
+        sfocata e scurita col logo in mezzo. "" se non c'e' niente."""
+        if not immagini or not (g["poster"] or (g["logo"] and g["largo"])):
+            return ""
+        try:
+            fonti = [g["poster"]] if g["poster"] else [g["largo"], g["logo"]]
+            k = "k" + immagini.chiave("", b"".join(Path(p).read_bytes() for p in fonti))
+            if k not in self.img:
+                from PIL import Image, ImageOps, ImageFilter, ImageEnhance
+                if g["poster"]:
+                    im = ImageOps.fit(Image.open(g["poster"]).convert("RGBA"), (132, 198), Image.LANCZOS)
+                else:
+                    im = ImageOps.fit(Image.open(g["largo"]).convert("RGBA"), (132, 198), Image.LANCZOS, centering=(1, 0.5))
+                    im = ImageEnhance.Brightness(im.filter(ImageFilter.GaussianBlur(4))).enhance(0.55)
+                    lg = Image.open(g["logo"]).convert("RGBA")
+                    lg = lg.crop(lg.getchannel("A").getbbox() or (0, 0, *lg.size))
+                    lg.thumbnail((116, 120), Image.LANCZOS)
+                    im.alpha_composite(lg, ((132 - lg.width) // 2, (198 - lg.height) // 2))
+                self.metti_img(k, im)
+            return k
+        except Exception as e:
+            log("copertina del gioco:", e)
+            return ""
+
+    def finestra_giochi(self, chiave, resto):
+        if time.monotonic() - getattr(self, "giochi_letti", -1e9) > 60:
+            self.giochi_lib, self.giochi_letti = giochi.libreria(), time.monotonic()
+        corre = (self.gioco or {}).get("id")
+        if chiave == "giochi:":
+            lib = self.giochi_lib[:30]          # le immagini costano memoria sul box: i 30 giocati per ultimi
+            self.img_fin = [self.poster(g) for g in lib]
+            r = [("DET", chiave, "Giochi", "", "", f"{len(self.giochi_lib)} giochi", "94a3b8")]
+            for g, k in zip(lib, self.img_fin):
+                sotto = "In gioco" if g["id"] == corre else f"{giochi.ore(g['minuti'])} · {giochi.quando(g['ultimo'])}" if g["minuti"] else "Mai giocato"
+                r.append(("DP", "apri", f"gioco_lib:{g['id']}", k, g["nome"], sotto))
+            return r
+        g = next((x for x in self.giochi_lib if x["id"] == resto), None)
+        if not g:
+            return [("DE", "Gioco non trovato")]
+        fascia = self.fascia_gioco(g)
+        self.img_fin = [fascia]
+        in_corso = g["id"] == corre
+        r = [("DET", chiave, g["nome"], "", "", "In gioco" if in_corso else f"Ultima volta {giochi.quando(g['ultimo'])}",
+              "34d399" if in_corso else "94a3b8")]
+        if fascia:
+            r.append(("DW", fascia))
+        r += [("DK", "sports_esports", "Ore giocate", giochi.ore(g["minuti"])), ("DK", "event", "Ultima partita", giochi.quando(g["ultimo"]))]
+        amici = (self.casa_hub() or {}).get("amici", {}).get(g["id"], [])
+        r.append(("DK", "chat", "Amici in gioco", steam.elenco(amici) if amici else "nessuno"))
+        if not g["scorciatoia"]:
+            ob = self.obiettivi(g["id"])
+            if ob:
+                fatti = [x for x in ob if x.get("achieved")]
+                r.append(("DK", "check_circle", "Obiettivi", f"{len(fatti)} su {len(ob)}"))
+                fatti.sort(key=lambda x: -x.get("unlocktime", 0))
+                if fatti:
+                    r.append(("DS", "Ultimi obiettivi"))
+                    r += [("DR", x.get("name") or x.get("apiname", ""), giochi.quando(x.get("unlocktime"))) for x in fatti[:6]]
+            try:
+                nz = giochi.notizie(g["id"])
+            except Exception:
+                nz = []
+            if nz:
+                r.append(("DS", "Notizie"))
+                r += [("DR", time.strftime("%d/%m/%Y", time.localtime(t)), titolo) for t, titolo in nz]
+        if in_corso:
+            r += [("DB", "gioco", g["id"], "Vai al gioco", "sports_esports", "60a5fa", 1, "", ""),
+                  ("DB", "gioco_chiudi", g["id"], "Chiudi", "close", "f87171", 1, f"Chiudere {g['nome']}?", "I dati non salvati verranno persi.")]
+        else:
+            r.append(("DB", "gioco_avvia", g["id"], "Gioca", "play_arrow", "34d399", 1, "", ""))
+        return r
+
+    def fascia_gioco(self, g):
+        """La testata del dettaglio: l'immagine larga (tenuta a destra, dove stanno i personaggi) sfumata a sinistra,
+        col logo grande sopra; 852x220, gia' a misura. "" se manca l'immagine."""
+        if not immagini or not g["largo"]:
+            return ""
+        try:
+            fonti = [g["largo"]] + ([g["logo"]] if g["logo"] else [])
+            k = "b" + immagini.chiave("", b"".join(Path(p).read_bytes() for p in fonti))
+            if k not in self.img:
+                import numpy as np
+                from PIL import Image, ImageOps
+                im = ImageOps.fit(Image.open(g["largo"]).convert("RGBA"), (852, 220), Image.LANCZOS, centering=(1, 0.4))
+                a = np.asarray(im).astype(np.float32)
+                a[..., :3] *= np.interp(np.arange(852), [0, 380, 852], [0.25, 0.75, 1])[None, :, None]   # a sinistra scura: li' va il logo
+                im = Image.fromarray(a.astype(np.uint8), "RGBA")
+                if g["logo"]:
+                    lg = Image.open(g["logo"]).convert("RGBA")
+                    lg = lg.crop(lg.getchannel("A").getbbox() or (0, 0, *lg.size))
+                    lg.thumbnail((340, 170), Image.LANCZOS)
+                    im.alpha_composite(lg, (28, (220 - lg.height) // 2))
+                self.metti_img(k, im)
+            return k
+        except Exception as e:
+            log("fascia del gioco:", e)
+            return ""
+
+    def img_url(self, url, lato, pre):
+        """Un'immagine da un indirizzo (copertina di un podcast), quadrata e gia' a misura; in memoria per indirizzo."""
+        if not url or not immagini:
+            return ""
+        k = pre + hashlib.sha1(f"{url}{lato}".encode()).hexdigest()[:12]
+        if k not in self.img:
+            try:
+                from PIL import Image, ImageOps
+                import io
+                dati = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "casa-deck"}), timeout=10).read()
+                self.metti_img(k, ImageOps.fit(Image.open(io.BytesIO(dati)).convert("RGBA"), (lato, lato), Image.LANCZOS))
+            except Exception as e:
+                log("immagine:", e)
+                return ""
+        return k
+
+    def finestra_podcast(self, chiave, resto):
+        """podcast: le iscrizioni (e cosa si sta ascoltando, e le puntate iniziate); pod:<id>: le puntate di un podcast."""
+        show = self.podcast.iscrizioni()
+        durata = lambda s: f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{s // 60} min"
+        if chiave == "podcast:":
+            r = [("DET", chiave, "Podcast", "", "", f"{len(show)} podcast", "94a3b8")]
+            ora = self.podcast.ora if self.podcast.attivo() else None
+            if ora:
+                r += [("DS", "In ascolto"), ("DL", "podcast_ferma", "", ora["titolo"], ora["show"], "close")]
+            iniziate = [p for s in show for p in self.podcast.puntate(s) if p["url"] in self.podcast.punti and (not ora or p["url"] != ora["url"])]
+            if iniziate:
+                r.append(("DS", "Da riprendere"))
+                r += [("DL", "podcast_play", p["k"], p["titolo"], f"{p['show']} · {durata(max(0, p['durata'] - self.podcast.punti[p['url']]))} rimasti",
+                       "replay") for p in iniziate[:5]]
+            r.append(("DS", "Iscrizioni"))
+            self.img_fin = [self.img_url(s["immagine"], 132, "n") for s in show]
+            for s, k in zip(show, self.img_fin):
+                l = self.podcast.puntate(s)
+                r.append(("DP", "apri", f"pod:{s['id']}", k, s["titolo"], f"ultima {giochi.quando(l[0]['data'])}" if l else ""))
+            return r
+        s = next((x for x in show if x["id"] == resto), None)
+        if not s:
+            return [("DE", "Podcast non trovato")]
+        self.img_fin = [self.img_url(s["immagine"], 64, "n")]
+        r = [("DET", chiave, s["titolo"], "", "", "", "94a3b8", self.img_fin[0]), ("DS", "Puntate")]
+        for p in self.podcast.puntate(s):
+            fatto = self.podcast.punti.get(p["url"])
+            sotto = " · ".join(x for x in (time.strftime("%d/%m/%Y", time.localtime(p["data"])) if p["data"] else "",
+                                            durata(p["durata"]) if p["durata"] else "",
+                                            f"da riprendere, {durata(max(0, p['durata'] - fatto))} rimasti" if fatto and p["durata"] else "") if x)
+            r.append(("DL", "podcast_play", p["k"], p["titolo"], sotto, "replay" if fatto else "play_arrow"))
+        return r
+
+    def obiettivi(self, appid):
+        """Gli obiettivi Steam dell'account di questo PC, chiesti all'hub (che ha la chiave); in memoria 10 minuti."""
+        c = getattr(self, "ob_cache", {})
+        self.ob_cache = c
+        if appid in c and time.time() - c[appid][0] < 600:
+            return c[appid][1]
+        sid = funzioni.steam_id() if SCHERMO else ""
+        if not sid or not self.casa_hub():
+            return []
+        try:
+            e = self.hub.chiedi(t="steam", m="ISteamUserStats/GetPlayerAchievements/v1/", p={"appid": appid, "steamid": sid, "l": "italian"})
+            ob = ((e.get("v") or {}).get("playerstats") or {}).get("achievements") or []
+        except OSError:
+            ob = []
+        c[appid] = (time.time(), ob)
+        return ob
+
     def finestra(self, chiave):
         """Contenuto della finestra aperta sul box: tuple DET, DT, DM, DR, DS, DI, DN, DB (vedi deck/pag_finestra.c)."""
         cosa, _, resto = chiave.partition(":")
+        if cosa in ("giochi", "gioco_lib"):
+            return self.finestra_giochi(chiave, resto)
+        if cosa in ("podcast", "pod"):
+            return self.finestra_podcast(chiave, resto)
+        if cosa == "app_aggiungi":              # le app installate, per aggiungerle all'elenco del box
+            mie = {a["id"] for a in self.app_def}
+            r = [("DET", chiave, "Aggiungi un'app", "", "", "", "94a3b8"), ("DT", "Installate")]
+            r += [("DV", "app_metti", a["id"], a["nome"], -1, 1, "add", "", "") for a in self.app_installate() if a["id"] not in mie][:120]
+            return r
+        if cosa == "wid":
+            return self.finestra_widget(chiave, resto)
         if cosa == "gioco":                    # il pannello del gioco in corso (Linux e Windows)
             g = self.gioco
             if not g:
@@ -1034,7 +1371,7 @@ class Deck(Casa):
                  ia_conf=int(bool(self.c["hub"].get("impronta"))),
                  pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
                  uscita=attiva, arte=self.art["arte"], sfondo=sf, vetro=vetro, sfondo_fisso=(self.fisso or {}).get("sfondo", ""),
-                 vetro_fisso=(self.fisso or {}).get("vetro", ""), casa="|".join((self.c["casa"] + CASA_BASE[len(self.c["casa"]):])[:6]), casa_disp=self.c.get("casa_disp", "riga"), pausa_s=self.c.get("pausa_s", 600), airplay_s=self.c.get("airplay_s", 900), vetro_modo=self.c.get("vetro_modo", "ovunque"), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO or WIN), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{accento:06x}")
+                 vetro_fisso=(self.fisso or {}).get("vetro", ""), casa="|".join(self.c["casa"][:CASA_MAX]), casa_disp={"2x2": "2x4"}.get(self.c.get("casa_disp"), self.c.get("casa_disp", "riga")), pausa_s=self.c.get("pausa_s", 600), airplay_s=self.c.get("airplay_s", 900), vetro_modo=self.c.get("vetro_modo", "ovunque"), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO or WIN), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{accento:06x}")
         v = self.voce.stato
         v_righe = []
         if v["canale"]:
@@ -1045,8 +1382,8 @@ class Deck(Casa):
         v_righe += [f"R\t{pulisci(a['id'])}\t{pulisci(a['nome'])}\t{self.faccia(a['avatar'], 128)}\t{int(a['gruppo'])}" for a in v["arrivo"]]
         griglia = self.c.get("casa_disp", "riga") != "riga"        # il vetro dei riquadri: solo la zona che serve
         fv = (self.fisso or {}).get("vetro", "")
-        servono = ([n + vetro for n in ("v", "p", "q" if griglia else "t") if n + vetro in self.img] if vetro else []) + ([n + fv for n in "vp"] if fv else [])
-        servono += [(self.fisso or {}).get("sfondo", "")] + [self.art["arte"], sf] + [a["logo"] for a in self.app]
+        servono = ([n + vetro for n in ("v", "p", "o", "q" if griglia else "t") if n + vetro in self.img] if vetro else []) + ([n + fv for n in "vp"] if fv else [])
+        servono += [(self.fisso or {}).get("sfondo", "")] + [self.art["arte"], sf] + [a["logo"] for a in self.app] + list(self.loghi_wid.values()) + [self.s.get("gioco_logo", ""), self.s.get("gioco_logo_p", "")] + getattr(self, "img_fin", [])
         servono += [self.marchio(d["stato"]) for d in (self.casa_hub() or {"dispositivi": []})["dispositivi"]] + [self.marchio(self.macchina.fisso)]
         servono += [self.marchio(g, n) for g in self.guest for n in (28, 40)]
         servono += [self.logo(x["url"]) for g in self.guest for x in g["app"]]
@@ -1067,8 +1404,11 @@ class Deck(Casa):
         for g in self.guest:
             app = ",".join(f"{pulisci(a['nome']).replace(',', ' ')}|{self.logo(a['url'])}|{a['agg']}" for a in g["app"])
             righe.append(f"G\t{g['id']}\t{pulisci(g['nome'])}\t{g['tipo']}\t{g['stato']}\t{g['ip']}\t{g['cpu']}\t{g['ncpu']}"
-                         f"\t{g['mem']}\t{g['maxmem']}\t{g['disco']}\t{g['uptime']}\t{pulisci(g['tag'])}\t{app}\t{self.marchio(g, 28)}\t{self.marchio(g)}")
-        righe += [f"A\t{a['id']}\t{pulisci(a['nome'])}\t{a['logo']}\t{a['attiva']}" for a in self.app + self.voci_app_web()]
+                         f"\t{g['mem']}\t{g['maxmem']}\t{g['disco']}\t{g['uptime']}\t{pulisci(g['tag'])}\t{app}\t{self.marchio(g, 28)}\t{self.marchio(g)}"
+                         f"\t{pulisci(g.get('gpu', ''))}")
+        righe += [f"A\t{a['id']}\t{pulisci(a['nome'])}\t{a['logo']}\t{a['attiva']}\t{a.get('fissa', 1)}" for a in self.app + self.voci_app_web()]
+        righe += ["X\t" + "\t".join(pulisci(str(x)) for x in w) for w in self.widget_righe()]
+        righe += [f"O\t{m['id']}\t{pulisci(m['nome'])}\t{m['lum']}" for m in getattr(self, "monitori", [])[:4]]
         righe += v_righe
         c = self.casa_hub()
         if c:
@@ -1500,6 +1840,36 @@ class Deck(Casa):
                     await asyncio.sleep(20)
             await asyncio.sleep(3)
 
+    def tocco_finestra(self, wid, val):
+        """Un tocco del box (x, y nel fotogramma 1024x576, fase 0/1/2) sulla finestra guardata: riportato nelle coordinate
+        di KWin (la finestra e' ridotta con le bande, video.py) e mandato a casa-tocco, che muove il puntatore e clicca."""
+        f = self.finestre.trova(wid) if SCHERMO else None
+        tocco = video.programma("casa-tocco")
+        if not f or f["ridotta"] or not tocco:
+            return "Tocchi non disponibili" if not tocco else "La finestra e' ridotta a icona" if f else "Finestra non trovata"
+        try:
+            bx, by, fase = (int(v) for v in val.split(","))
+        except ValueError:
+            return "Tocco non valido"
+        x0, y0, w, h = f["geo"]
+        W, H = video.PIENO
+        s = min(W / w, H / h)
+        gx = x0 + min(w - 1, max(0, (bx - (W - w * s) / 2) / s))
+        gy = y0 + min(h - 1, max(0, (by - (H - h * s) / 2) / s))
+        if fase == 0:
+            self.finestre.agisci(wid, "attiva")          # il clic non deve finire su un'altra finestra sopra di lei
+        p = getattr(self, "proc_tocco", None)
+        if not p or p.poll() is not None:
+            p = self.proc_tocco = subprocess.Popen([tocco], stdin=subprocess.PIPE, text=True, env=self.ambiente(),
+                                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            p.stdin.write(f"{gx:.1f} {gy:.1f} {fase}\n")
+            p.stdin.flush()
+        except OSError:
+            self.proc_tocco = None
+            return "Tocchi non disponibili"
+        return None
+
     def guardabile(self, wid):
         w = self.finestre.trova(wid)
         return bool(w) and not w["ridotta"]
@@ -1522,7 +1892,7 @@ class Deck(Casa):
         await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log, riga)
 
     async def avvia(self):
-        comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60), self.ciclo(self.app_web.pulisci, 30)]
+        comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60), self.ciclo(self.app_web.pulisci, 30), self.ciclo(self.widget_aggiorna, 300)]
         if WIN:
             self.volume_win.leggi()
         if not SCHERMO:   # niente desktop: il pannello si', con cio' che arriva dall'hub; solo da rete, con la sfida
@@ -1531,7 +1901,7 @@ class Deck(Casa):
             vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)   # le app web anche qui (Windows)
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
             await asyncio.gather(*comuni, srv.serve_forever(), vid.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
-                                 self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3)] if WIN else []))
+                                 self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3), self.ciclo(self.monitor, 30)] if WIN else []))
         srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
         log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)

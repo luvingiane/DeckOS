@@ -169,9 +169,23 @@ static void su_guest(lv_event_t *e)
 	ui_finestra_apri(k, S.guest[i].nome);
 }
 
+/* "Computer e server": una colonna che scorre; prima i computer con deckd, poi il server con macchine e container */
+static lv_obj_t *cs_col, *cs_pc_t, *sv_testa, *pc_griglia;
 static void crea_server(lv_obj_t *p)
 {
-	lv_obj_t *c = scheda(p, PAG_W, 112);
+	cs_col = base(p);
+	lv_obj_set_size(cs_col, PAG_W, PAG_H);
+	lv_obj_set_flex_flow(cs_col, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(cs_col, 14, 0);
+	scorrevole(cs_col);
+	p = cs_col;
+	cs_pc_t = etichetta(p, &f_s20, C_TXT2, "Computer");
+	pc_griglia = base(p);
+	lv_obj_set_size(pc_griglia, PAG_W, LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(pc_griglia, LV_FLEX_FLOW_ROW_WRAP);
+	lv_obj_set_style_pad_row(pc_griglia, 14, 0);
+	lv_obj_set_style_pad_column(pc_griglia, 14, 0);
+	lv_obj_t *c = sv_testa = scheda(p, PAG_W, 112);
 	lv_obj_t *ic = etichetta(c, &i_40, C_OK, ICO_DNS);
 	lv_obj_set_pos(ic, -2, 0);
 	sv_nome = etichetta(c, &f_s26, C_TXT, "");
@@ -194,12 +208,10 @@ static void crea_server(lv_obj_t *p)
 	lv_obj_align(sv_ram_l, LV_ALIGN_TOP_RIGHT, 0, 36);
 
 	sv_griglia = base(p);
-	lv_obj_set_size(sv_griglia, PAG_W, PAG_H - 128);
-	lv_obj_set_pos(sv_griglia, 0, 128);
+	lv_obj_set_size(sv_griglia, PAG_W, LV_SIZE_CONTENT);
 	lv_obj_set_flex_flow(sv_griglia, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_row(sv_griglia, 14, 0);
 	lv_obj_set_style_pad_column(sv_griglia, 14, 0);
-	scorrevole(sv_griglia);
 }
 
 static void riempi_server(void)
@@ -230,6 +242,7 @@ static void riempi_server(void)
 		durata(up, sizeof up, g->uptime);
 		if (on) snprintf(s, sizeof s, T("%s %s · %s · da %s"), !strcmp(g->tipo, "qemu") ? "VM" : "CT", g->id, g->ip[0] ? g->ip : T("senza IP"), up);
 		else snprintf(s, sizeof s, T("%s %s · spenta%s%s"), !strcmp(g->tipo, "qemu") ? "VM" : "CT", g->id, g->tag[0] ? " · " : "", g->tag);
+		if (g->gpu[0]) { size_t l = strlen(s); snprintf(s + l, sizeof s - l, " · %s", g->gpu); }   /* la GPU passata */
 		lv_obj_t *s3 = riga1(t, &f_r14, C_TXT3, 400);
 		lv_label_set_text(s3, s);
 		lv_obj_set_pos(s3, 38, 26);
@@ -255,8 +268,7 @@ static void riempi_server(void)
 	}
 }
 
-/* ------------------------------------------------------------ pagina PC: i computer con deckd */
-static lv_obj_t *pc_griglia;
+/* ------------------------------------------------------------ i computer con deckd (in "Computer e server") */
 
 static void su_pc(lv_event_t *e)
 {
@@ -265,16 +277,6 @@ static void su_pc(lv_event_t *e)
 	char k[40];
 	snprintf(k, sizeof k, "pc:%s", S.pc[i].id);
 	ui_finestra_apri(k, S.pc[i].nome);
-}
-
-static void crea_pc(lv_obj_t *p)
-{
-	pc_griglia = base(p);
-	lv_obj_set_size(pc_griglia, PAG_W, PAG_H);
-	lv_obj_set_flex_flow(pc_griglia, LV_FLEX_FLOW_ROW_WRAP);
-	lv_obj_set_style_pad_row(pc_griglia, 14, 0);
-	lv_obj_set_style_pad_column(pc_griglia, 14, 0);
-	scorrevole(pc_griglia);
 }
 
 static void riempi_pc(void)
@@ -328,7 +330,23 @@ static void tocca_app(int i, int lungo)
 	snprintf(k, sizeof k, "app:%s", a->id);
 	ui_finestra_apri(k, a->nome);
 }
-static void su_app(lv_event_t *e) { tocca_app((int)(intptr_t)lv_event_get_user_data(e), lv_event_get_code(e) == LV_EVENT_LONG_PRESSED); }
+static void riempi_app(void);
+static void dopo_riempimento(lv_obj_t *o);
+static void su_app(lv_event_t *e)
+{
+	int i = (int)(intptr_t)lv_event_get_user_data(e);
+	if (ap_modifica) { if (lv_event_get_code(e) != LV_EVENT_LONG_PRESSED && i < S.n_app) deck_comando("app_togli", S.app[i].id, "1"); return; }
+	tocca_app(i, lv_event_get_code(e) == LV_EVENT_LONG_PRESSED);
+}
+static void su_ap_mod(lv_event_t *e)
+{
+	(void)e;
+	ap_modifica = !ap_modifica;
+	testo(lv_obj_get_child(ap_mod_btn, 0), ap_modifica ? "Fatto" : "Modifica");
+	riempi_app();
+	dopo_riempimento(ap_griglia);
+}
+static void su_ap_piu(lv_event_t *e) { (void)e; ui_finestra_apri("app_aggiungi:", "Aggiungi un'app"); }
 
 static void crea_app(lv_obj_t *p)
 {
@@ -340,42 +358,100 @@ static void crea_app(lv_obj_t *p)
 	scorrevole(ap_griglia);
 }
 
+static void tessera_app(int i)
+{
+	app_t *a = &S.app[i];
+	lv_obj_t *t = scheda(ap_griglia, 214, 156);
+	lv_obj_set_style_pad_all(t, 18, 0);
+	lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(t, su_app, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
+	lv_obj_add_event_cb(t, su_app, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
+	if (a->attiva == 2 && !ap_modifica) { lv_obj_set_style_border_color(t, C(acc), 0); lv_obj_set_style_border_width(t, 2, 0); lv_obj_set_style_border_opa(t, LV_OPA_COVER, 0); }
+	const lv_image_dsc_t *d = deck_immagine(a->logo);
+	if (d) { lv_obj_t *im = lv_image_create(t); img_lato(im, d, 56); lv_obj_set_pos(im, 0, 0); }
+	else etichetta(t, &i_40, C_TXT2, ICO_APPS);
+	if (ap_modifica) {                  /* si toglie toccandola */
+		lv_obj_t *x = tondo(t, 36, &i_22, ICO_REMOVE, NULL);
+		lv_obj_set_style_bg_color(x, C(C_KO), 0);
+		lv_obj_set_style_bg_opa(x, 200, 0);
+		lv_obj_align(x, LV_ALIGN_TOP_RIGHT, 6, -6);
+	} else if (a->attiva) {
+		lv_obj_t *pt = base(t);
+		lv_obj_set_size(pt, 12, 12);
+		lv_obj_set_style_radius(pt, 6, 0);
+		lv_obj_set_style_bg_color(pt, C(C_OK), 0);
+		lv_obj_set_style_bg_opa(pt, LV_OPA_COVER, 0);
+		lv_obj_align(pt, LV_ALIGN_TOP_RIGHT, 0, 4);
+	}
+	lv_obj_t *n = riga1(t, &f_s16, C_TXT, 178);
+	lv_label_set_text(n, a->nome);
+	lv_obj_align(n, LV_ALIGN_BOTTOM_LEFT, 0, -20);
+	lv_obj_t *st = etichetta(t, &f_r14, a->attiva ? C_OK : C_TXT3, a->attiva == 2 ? "In primo piano" : a->attiva ? "Aperta" : "");
+	lv_obj_align(st, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+}
+
+/* in alto quelle aperte (anche se non sono nell'elenco), sotto l'elenco scelto dal box */
 static void riempi_app(void)
 {
 	lv_obj_clean(ap_griglia);
-	if (!S.n_app) {
-		vuoto(ap_griglia, ICO_APPS, C_ACC0, "Nessuna applicazione", "Il deck mostra le app fissate nella dock del PC.");
-		return;
+	int aperte = 0;
+	for (int i = 0; i < S.n_app; i++) aperte += S.app[i].attiva > 0;
+	if (aperte && !ap_modifica) {
+		lv_obj_t *l = etichetta(ap_griglia, &f_s20, C_TXT2, "In esecuzione");
+		lv_obj_set_width(l, PAG_W);
+		for (int i = 0; i < S.n_app; i++) if (S.app[i].attiva) tessera_app(i);
 	}
-	for (int i = 0; i < S.n_app; i++) {
-		app_t *a = &S.app[i];
+	lv_obj_t *l = etichetta(ap_griglia, &f_s20, C_TXT2, "Le tue app");
+	lv_obj_set_width(l, PAG_W);
+	for (int i = 0; i < S.n_app; i++) if (S.app[i].fissa) tessera_app(i);
+	if (ap_modifica) {                   /* aggiungi: l'elenco delle app installate sul PC */
 		lv_obj_t *t = scheda(ap_griglia, 214, 156);
-		lv_obj_set_style_pad_all(t, 18, 0);
 		lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-		lv_obj_add_event_cb(t, su_app, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
-		lv_obj_add_event_cb(t, su_app, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
-		if (a->attiva == 2) { lv_obj_set_style_border_color(t, C(acc), 0); lv_obj_set_style_border_width(t, 2, 0); lv_obj_set_style_border_opa(t, LV_OPA_COVER, 0); }
-		const lv_image_dsc_t *d = deck_immagine(a->logo);
-		if (d) { lv_obj_t *im = lv_image_create(t); lv_image_set_src(im, d); lv_obj_set_pos(im, 0, 0); }
-		else etichetta(t, &i_40, C_TXT2, ICO_APPS);
-		if (a->attiva) {
-			lv_obj_t *pt = base(t);
-			lv_obj_set_size(pt, 12, 12);
-			lv_obj_set_style_radius(pt, 6, 0);
-			lv_obj_set_style_bg_color(pt, C(C_OK), 0);
-			lv_obj_set_style_bg_opa(pt, LV_OPA_COVER, 0);
-			lv_obj_align(pt, LV_ALIGN_TOP_RIGHT, 0, 4);
-		}
-		lv_obj_t *n = riga1(t, &f_s16, C_TXT, 178);
-		lv_label_set_text(n, a->nome);
-		lv_obj_align(n, LV_ALIGN_BOTTOM_LEFT, 0, -20);
-		lv_obj_t *st = etichetta(t, &f_r14, a->attiva ? C_OK : C_TXT3, a->attiva == 2 ? "In primo piano" : a->attiva ? "Aperta" : "");
-		lv_obj_align(st, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+		lv_obj_add_event_cb(t, su_ap_piu, LV_EVENT_CLICKED, NULL);
+		lv_obj_center(etichetta(t, &i_40, C_TXT2, ICO_ADD));
 	}
 }
 
 /* ------------------------------------------------------------ pagina Schermi */
-static lv_obj_t *sc_box, *sc_box_l, *sc_mon, *sc_mon_l, *sc_mon_sub;
+static lv_obj_t *sc_box, *sc_box_l, *sc_mon, *sc_mon_l, *sc_mon_sub, *sc_mon_c, *sc_lista;
+static lv_obj_t *sc_m_sl[5], *sc_m_l[5];        /* con piu' monitor: "tutti" e uno per monitor */
+
+static void su_lum_m(lv_event_t *e)
+{
+	int i = (int)(intptr_t)lv_event_get_user_data(e);      /* 0: tutti; poi i monitor */
+	int v = (int)lv_slider_get_value(lv_event_get_target(e));
+	lv_label_set_text_fmt(sc_m_l[i], "%d%%", v);
+	if (lv_event_get_code(e) != LV_EVENT_RELEASED) return;
+	char t[8];
+	snprintf(t, sizeof t, "%d", v);
+	deck_comando("lum_monitor", i ? S.mon[i - 1].id : "", t);
+}
+
+static void riempi_monitor(void)
+{
+	lv_obj_clean(sc_lista);
+	for (int i = 0; i <= S.n_mon; i++) {
+		lv_obj_t *c = scheda(sc_lista, 442, 104);
+		lv_obj_set_style_pad_hor(c, 22, 0);
+		lv_obj_set_style_pad_ver(c, 16, 0);
+		lv_obj_t *l = etichetta(c, i ? &i_28 : &i_28, i ? C_TXT2 : acc, i ? ICO_MONITOR : ICO_BRIGHTNESS_6);
+		lv_obj_set_pos(l, -2, -2);
+		l = riga1(c, &f_s20, C_TXT, 280);
+		lv_label_set_text(l, i ? S.mon[i - 1].nome : T("Tutti i monitor"));
+		lv_obj_set_pos(l, 40, 0);
+		sc_m_l[i] = etichetta(c, &f_s20, C_TXT, "");
+		lv_obj_align(sc_m_l[i], LV_ALIGN_TOP_RIGHT, 0, 0);
+		sc_m_sl[i] = lv_slider_create(c);
+		lv_obj_set_size(sc_m_sl[i], 392, 14);
+		lv_obj_align(sc_m_sl[i], LV_ALIGN_BOTTOM_LEFT, 2, -4);
+		lv_slider_set_range(sc_m_sl[i], 5, 100);
+		stile_cursore(sc_m_sl[i]);
+		lv_obj_set_ext_click_area(sc_m_sl[i], 16);
+		lv_obj_add_event_cb(sc_m_sl[i], su_lum_m, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+		lv_obj_add_event_cb(sc_m_sl[i], su_lum_m, LV_EVENT_RELEASED, (void *)(intptr_t)i);
+	}
+	premibili(sc_lista);
+}
 
 static void su_lum(lv_event_t *e)
 {
@@ -422,7 +498,14 @@ static void crea_schermi(lv_obj_t *p)
 	lv_obj_t *sub_box;
 	scheda_lum(p, 0, ICO_BRIGHTNESS_6, "Questo schermo", &sub_box, &sc_box, &sc_box_l);
 	lv_label_set_text(sub_box, "");
-	scheda_lum(p, 458, ICO_MONITOR, "Monitor", &sc_mon_sub, &sc_mon, &sc_mon_l);
+	sc_mon_c = scheda_lum(p, 458, ICO_MONITOR, "Monitor", &sc_mon_sub, &sc_mon, &sc_mon_l);
+	sc_lista = base(p);                     /* piu' monitor: una scheda per uno, che scorrono, con "tutti" in cima */
+	lv_obj_set_size(sc_lista, 442, 300);
+	lv_obj_set_pos(sc_lista, 458, 0);
+	lv_obj_set_flex_flow(sc_lista, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(sc_lista, 12, 0);
+	scorrevole(sc_lista);
+	lv_obj_add_flag(sc_lista, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_t *c = scheda(p, PAG_W, 176);
 	lv_obj_set_pos(c, 0, 332);
 	lv_obj_set_style_pad_all(c, 26, 0);
@@ -553,10 +636,10 @@ static void su_airplay(lv_event_t *e)
 	deck_comando("airplay_s", "", v);
 }
 static const char *PAUSA_TXT[4] = { "1 min", "5 min", "15 min", "Mai" };
-static lv_obj_t *op_col, *op_disp[3], *op_wifi, *op_riq[6], *op_riq_l[6], *op_usc, *op_usc_rig;
+static lv_obj_t *op_col, *op_disp[3], *op_wifi, *op_riq[8], *op_riq_l[8], *op_usc, *op_usc_rig;
 static char op_usc_firma[512], op_usc_id[96];
-static const char *DISP_ID[3] = { "riga", "2x2", "2x3" };
-static const char *DISP_TXT[3] = { "Riga", "2×2", "2×3" };
+static const char *DISP_ID[3] = { "riga", "2x3", "2x4" };
+static const char *DISP_TXT[3] = { "Riga", "2×3", "2×4" };
 static void riq_scegli(int i);                                /* pag_riquadri.c */
 static const char *riq_nome(int i, int pc);
 
@@ -627,21 +710,21 @@ static void crea_opzioni(lv_obj_t *p)
 
 	op_sezione(col, "Casa");
 	c = op_voce(col, 92, ICO_APPS, "Disposizione dei riquadri", &sub);
-	lv_label_set_text(sub, "In riga sotto al player, o in griglia accanto alla copertina");
+	lv_label_set_text(sub, "In riga sotto al player, o in griglia a destra");
 	s = segmenti(c, 3, DISP_TXT, op_disp, su_disp, 330);
 	lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
 	c = op_voce(col, 150, ICO_TUNE, "Riquadri", &sub);
-	lv_label_set_text(sub, "Tocca per scegliere cosa mostra ognuno (anche tenendolo premuto in Casa)");
+	lv_label_set_text(sub, "I riquadri della prima pagina");
 	lv_obj_set_width(sub, PAG_W - 90);
 	lv_obj_t *r = base(c);
 	lv_obj_set_size(r, PAG_W - 44, 56);
 	lv_obj_set_pos(r, 0, 62);
 	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
 	lv_obj_set_style_pad_column(r, 8, 0);
-	for (int i = 0; i < 6; i++) {
-		lv_obj_t *b = op_riq[i] = pulsante(r, 136, 52, 0xFFFFFF, 20, C_TXT, "");
+	for (int i = 0; i < 8; i++) {          /* fino a 8 (2x4): stanno in una riga */
+		lv_obj_t *b = op_riq[i] = pulsante(r, (PAG_W - 44 - 7 * 8) / 8, 52, 0xFFFFFF, 20, C_TXT, "");
 		op_riq_l[i] = lv_obj_get_child(b, 0);
-		lv_obj_set_width(op_riq_l[i], 120);
+		lv_obj_set_width(op_riq_l[i], (PAG_W - 44 - 7 * 8) / 8 - 12);
 		lv_label_set_long_mode(op_riq_l[i], LV_LABEL_LONG_DOT);
 		lv_obj_set_style_text_align(op_riq_l[i], LV_TEXT_ALIGN_CENTER, 0);
 		lv_obj_set_style_text_font(op_riq_l[i], &f_s16, 0);
@@ -665,7 +748,7 @@ static void crea_opzioni(lv_obj_t *p)
 	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
 	lv_obj_set_style_pad_column(r, 8, 0);
 	for (int i = 0; i < N_PAGINE; i++) {
-		if (!CHIAVE_PAG[i][0]) continue;
+		if (!CHIAVE_PAG[i][0] || i == P_AUDIO) continue;
 		lv_obj_t *b = op_pag[i] = pulsante(r, 112, 52, 0xFFFFFF, 20, C_TXT, NOMI[i]);
 		lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &f_s16, 0);
 		lv_obj_add_event_cb(b, su_op_pag, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -853,6 +936,14 @@ void ui_crea(void)
 	/* intestazione: titolo e, se serve, l'avviso del PC spento */
 	titolo = etichetta(scr, &f_s26, C_TXT, "");
 	lv_obj_set_pos(titolo, PAG_X + 4, 24);
+	ap_mod_btn = pulsante(scr, 140, 44, 0xFFFFFF, 30, C_TXT, "Modifica");   /* in alto a destra, solo nella pagina App */
+	lv_obj_set_pos(ap_mod_btn, PAG_X + PAG_W - 140, 16);
+	lv_obj_set_style_text_font(lv_obj_get_child(ap_mod_btn, 0), &f_s16, 0);
+	lv_obj_add_event_cb(ap_mod_btn, su_ap_mod, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_flag(ap_mod_btn, LV_OBJ_FLAG_HIDDEN);
+	dett_via = tondo(scr, 48, &i_28, ICO_ARROW_BACK, su_dett_via);
+	lv_obj_set_pos(dett_via, PAG_X, 14);
+	lv_obj_add_flag(dett_via, LV_OBJ_FLAG_HIDDEN);
 	avviso = base(scr);
 	lv_obj_set_size(avviso, LV_SIZE_CONTENT, 36);
 	lv_obj_set_style_pad_hor(avviso, 14, 0);
@@ -886,7 +977,6 @@ void ui_crea(void)
 	crea_audio(contenuto[P_AUDIO]);
 	crea_luci(contenuto[P_LUCI]);
 	crea_server(contenuto[P_SERVER]);
-	crea_pc(contenuto[P_PC]);
 	crea_app(contenuto[P_APP]);
 	ia_p = contenuto[P_IA];
 	crea_schermi(contenuto[P_SCHERMI]);
@@ -930,7 +1020,7 @@ void ui_opzioni_in_fondo(void) { ui_mostra_pagina(P_OPZIONI); lv_obj_scroll_to_y
 
 void ui_prova_scorri(void)
 {
-	lv_obj_t *o = fin_box ? fin_corpo : pagina == P_SERVER ? sv_griglia : pagina == P_PC ? pc_griglia : pagina == P_APP ? ap_griglia : pagina == P_OPZIONI ? op_col : NULL;
+	lv_obj_t *o = fin_box ? fin_corpo : pagina == P_SERVER ? cs_col : pagina == P_APP ? ap_griglia : pagina == P_OPZIONI ? op_col : NULL;
 	if (!o) return;
 	lv_anim_t a;
 	lv_anim_init(&a);
@@ -1032,6 +1122,8 @@ void ui_aggiorna(const stato_t *s)
 		for (int k = 0; k < g->n_app; k++) { l = strlen(b); snprintf(b + l, sizeof b - l, "%s%d%d,", g->app[k].logo, g->app[k].agg, deck_immagine(g->app[k].logo) != NULL); }
 	}
 	if (cambiata(firma_guest, sizeof firma_guest, b)) { riempi_server(); dopo_riempimento(sv_griglia); }
+	mostra(sv_testa, S.srv_conf); mostra(sv_griglia, S.srv_conf);
+	mostra(cs_pc_t, S.n_pc > 0); mostra(pc_griglia, S.n_pc > 0);
 
 	/* computer */
 	snprintf(b, sizeof b, "K%d|", S.n_pc);
@@ -1040,8 +1132,8 @@ void ui_aggiorna(const stato_t *s)
 	if (cambiata(firma_pc, sizeof firma_pc, b)) { riempi_pc(); dopo_riempimento(pc_griglia); }
 
 	/* app */
-	snprintf(b, sizeof b, "A%d|", S.n_app);
-	for (int i = 0; i < S.n_app; i++) { size_t l = strlen(b); snprintf(b + l, sizeof b - l, "%s%d%d|", S.app[i].id, S.app[i].attiva, deck_immagine(S.app[i].logo) != NULL); }
+	snprintf(b, sizeof b, "A%d%d|", S.n_app, ap_modifica);
+	for (int i = 0; i < S.n_app; i++) { size_t l = strlen(b); snprintf(b + l, sizeof b - l, "%s%d%d%d|", S.app[i].id, S.app[i].attiva, S.app[i].fissa, deck_immagine(S.app[i].logo) != NULL); }
 	if (cambiata(firma_app, sizeof firma_app, b)) { riempi_app(); dopo_riempimento(ap_griglia); }
 
 	/* schermi */
@@ -1050,8 +1142,26 @@ void ui_aggiorna(const stato_t *s)
 		lv_slider_set_value(sc_mon, S.lum_monitor, LV_ANIM_ON);
 		if (pc && S.monitor_ok) testo_fmt(sc_mon_l, "%d%%", S.lum_monitor); else testo(sc_mon_l, "–");
 	}
-	testo_fmt(sc_mon_sub, pc ? (S.monitor_ok ? "Il monitor di %s, via DDC/CI" : "Il monitor di %s non risponde") : "%s è spento", nome_pc());
+	if (S.n_mon == 1) testo_crudo(sc_mon_sub, S.mon[0].nome);
+	else testo_fmt(sc_mon_sub, pc ? (S.monitor_ok ? "Il monitor di %s" : "Il monitor di %s non risponde") : "%s è spento", nome_pc());
 	abilita(sc_mon, pc && S.monitor_ok);
+	int piu = pc && S.n_mon > 1;
+	mostra(sc_mon_c, !piu);
+	mostra(sc_lista, piu);
+	if (piu) {
+		static char firma_m[200];
+		char m[200] = "";
+		for (int i = 0; i < S.n_mon; i++) snprintf(m + strlen(m), sizeof m - strlen(m), "%s%s|", S.mon[i].id, S.mon[i].nome);
+		if (cambiata(firma_m, sizeof firma_m, m)) riempi_monitor();
+		int somma = 0;
+		for (int i = 0; i <= S.n_mon; i++) {
+			int v = i ? S.mon[i - 1].lum : 0;
+			if (i) somma += v;
+			if (!i) continue;
+			if (!lv_obj_has_state(sc_m_sl[i], LV_STATE_PRESSED)) { lv_slider_set_value(sc_m_sl[i], v, LV_ANIM_ON); testo_fmt(sc_m_l[i], "%d%%", v); }
+		}
+		if (!lv_obj_has_state(sc_m_sl[0], LV_STATE_PRESSED)) { lv_slider_set_value(sc_m_sl[0], somma / S.n_mon, LV_ANIM_ON); testo_fmt(sc_m_l[0], "%d%%", somma / S.n_mon); }
+	}
 
 	/* opzioni */
 	int r = !strcmp(S.modo_rete, "lan") ? 1 : !strcmp(S.modo_rete, "tailscale") ? 2 : 0;
@@ -1068,10 +1178,10 @@ void ui_aggiorna(const stato_t *s)
 	char w[96];
 	wifi_riassunto(w, sizeof w);
 	testo_crudo(op_wifi, w);
-	int d = casa_g == 3 ? 2 : casa_g == 2 ? 1 : 0;
-	if (S.casa_disp[0]) d = !strcmp(S.casa_disp, "2x3") ? 2 : !strcmp(S.casa_disp, "2x2") ? 1 : 0;
+	int d = casa_g == 4 ? 2 : casa_g == 3 ? 1 : 0;
+	if (S.casa_disp[0]) d = !strcmp(S.casa_disp, "riga") ? 0 : !strcmp(S.casa_disp, "2x3") ? 1 : 2;
 	segna(op_disp, 3, d);
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < 8; i++) {
 		testo_crudo(op_riq_l[i], riq_nome(i, pc));
 		mostra(op_riq[i], i < n_tile());
 		abilita(op_riq[i], S.collegato);

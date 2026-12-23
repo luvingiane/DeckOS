@@ -47,22 +47,23 @@ static void riempi_voce(void)
 	lv_obj_set_pos(vo_box, x, y);
 	/* misure dal riquadro: in riga e' largo, in griglia 2x2 stretto, in 2x3 anche basso */
 	int iw = w - 42, ih = h - 42;                   /* dentro al bordo e ai 20 di margine */
-	int bh = ih < 150 ? 46 : 54, gap = 10;
+	int minima = ih < 100;                          /* 2x4: canale, durata e pulsanti, nient'altro */
+	int bh = minima ? 40 : ih < 150 ? 46 : 54, gap = 10;
 	int bw = LV_MIN(90, (iw - 3 * gap) / 4);
 	int alto = 54, spazio = ih - bh - alto - 8;     /* tra intestazione e pulsanti */
 	int av = LV_MIN(64, spazio);                    /* gli avatar si stringono; sotto i 32 restano solo i nomi */
 	lv_obj_t *l = riga1(vo_box, &f_s20, C_TXT, iw - 70);
 	lv_label_set_text(l, S.voce_canale);
-	if (S.voce_luogo[0]) {
+	if (S.voce_luogo[0] && !minima) {
 		l = riga1(vo_box, &f_r14, C_TXT2, iw - 70);
 		lv_label_set_text(l, S.voce_luogo);
 		lv_obj_set_pos(l, 0, 26);
 	}
 	vo_durata = etichetta(vo_box, &f_s16, C_OK, "");
 	lv_obj_align(vo_durata, LV_ALIGN_TOP_RIGHT, 0, 4);
-	int passo = av + 6, entrano = av >= 32 ? LV_MAX(1, (iw - 40) / passo) : 0;
+	int passo = av + 6, entrano = av >= 32 && !minima ? LV_MAX(1, (iw - 40) / passo) : 0;
 	int n = S.n_pers > entrano ? LV_MAX(0, entrano - 1) : S.n_pers;
-	if (!entrano && S.n_pers) {    /* niente spazio per le facce: chi c'e', per nome */
+	if (!entrano && S.n_pers && !minima) {    /* niente spazio per le facce: chi c'e', per nome */
 		char nomi[160] = "";
 		for (int i = 0; i < S.n_pers; i++)
 			snprintf(nomi + strlen(nomi), sizeof nomi - strlen(nomi), "%s%s", i ? ", " : "", S.pers[i].nome);
@@ -144,7 +145,7 @@ static void disponi_casa(int pc)
 	int g = pc && S.gioco[0] && (S.titolo[0] || S.in_riproduzione);
 	static char firma[200];
 	char b[200];
-	snprintf(b, sizeof b, "%d%d%s|%s", g, S.voce, S.gioco, S.gioco_amici);
+	snprintf(b, sizeof b, "%d%d%s|%s|%s%d", g, S.voce, S.gioco, S.gioco_amici, S.gioco_logo_p, S.gioco_logo_p[0] && deck_immagine(S.gioco_logo_p));
 	if (!cambiata(firma, sizeof firma, b)) { tempo_gioco(); return; }
 	for (int i = 0; i < n_tile(); i++) mostra(casa_tile[i], i < 2 ? !(g && S.voce) : i < 4 ? !(g || S.voce) : 1);
 	if (gi_box) lv_obj_delete(gi_box);
@@ -155,27 +156,49 @@ static void disponi_casa(int pc)
 	gi_box = scheda(casa_p, w, h);
 	vetro(gi_box, 0);
 	lv_obj_set_pos(gi_box, x, y);
-	etichetta(gi_box, &i_40, C_OK, ICO_SPORTS_ESPORTS);
+	/* alta (in riga): logo o nome, tempo, prestazioni, i due pulsanti sotto. Bassa (griglia): due tasti tondi a destra */
+	int iw = w - 40, ih = h - 40, bassa = ih < 150, lw = bassa ? iw - 116 : iw;
 	lv_obj_t *l;
-	if (S.gioco_amici[0]) {
-		l = riga1(gi_box, &f_r16, C_TXT2, 336);
-		lv_label_set_text_fmt(l, "Anche %s", S.gioco_amici);
-		lv_obj_set_pos(l, 56, 11);
+	const lv_image_dsc_t *lg = S.gioco_logo_p[0] ? deck_immagine(S.gioco_logo_p) : NULL;
+	int y0;
+	if (lg) {                   /* il logo di Steam al posto del nome, gia' a misura (290x34 al massimo) */
+		l = lv_image_create(gi_box);
+		y0 = img_entro(l, lg, lw, ih < 100 ? 40 : ih < 150 ? 48 : 64);
+	} else {
+		l = riga1(gi_box, bassa ? &f_s20 : &f_s26, C_TXT, lw);
+		lv_label_set_text(l, S.gioco);
+		y0 = lv_font_get_line_height(bassa ? &f_s20 : &f_s26);
 	}
-	l = riga1(gi_box, &f_s26, C_TXT, 396);
-	lv_label_set_text(l, S.gioco);
-	lv_obj_set_pos(l, 0, 52);
+	lv_obj_set_pos(l, 0, 0);
 	lv_obj_add_flag(gi_box, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(gi_box, su_gi_box, LV_EVENT_CLICKED, NULL);
-	gi_tempo = riga1(gi_box, &f_r16, C_TXT2, 396);
-	lv_obj_set_pos(gi_tempo, 0, 84);
-	gi_perf = riga1(gi_box, &f_r14, C_TXT2, 396);            /* le prestazioni: toccando, il pannello intero */
-	lv_obj_set_pos(gi_perf, 0, 106);
-	static const char *T[2] = { "Vai al gioco", "Chiudi" };
-	for (int i = 0; i < 2; i++) {
-		lv_obj_t *p = pulsante(gi_box, i ? 140 : 244, 54, i ? C_KO : 0xFFFFFF, i ? 40 : 30, i ? C_KO : C_TXT, T[i]);
-		lv_obj_align(p, i ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
-		lv_obj_add_event_cb(p, su_gioco, LV_EVENT_CLICKED, (void *)(i ? "chiudi" : "apri"));
+	gi_tempo = riga1(gi_box, &f_r16, C_TXT2, lw);
+	lv_obj_set_pos(gi_tempo, 0, y0 + 6);
+	if (!bassa || ih >= 100) {          /* le prestazioni: toccando, il pannello intero */
+		gi_perf = riga1(gi_box, &f_r14, C_TXT2, lw);
+		lv_obj_set_pos(gi_perf, 0, y0 + 28);
+	}
+	if (!bassa && S.gioco_amici[0]) {
+		l = riga1(gi_box, &f_r14, C_OK, lw);
+		lv_label_set_text_fmt(l, "Anche %s", S.gioco_amici);
+		lv_obj_set_pos(l, 0, y0 + 48);
+	}
+	if (bassa) {
+		lv_obj_t *t[2];
+		for (int i = 0; i < 2; i++) {
+			t[i] = tondo(gi_box, 52, &i_28, i ? ICO_CLOSE : ICO_SPORTS_ESPORTS, NULL);
+			lv_obj_add_flag(t[i], LV_OBJ_FLAG_CLICKABLE);
+			lv_obj_add_event_cb(t[i], su_gioco, LV_EVENT_CLICKED, (void *)(i ? "chiudi" : "apri"));
+			lv_obj_align(t[i], LV_ALIGN_RIGHT_MID, i ? 0 : -60, 0);
+		}
+		lv_obj_set_style_text_color(lv_obj_get_child(t[1], 0), C(0xFCA5A5), 0);
+	} else {
+		static const char *T[2] = { "Vai al gioco", "Chiudi" };
+		for (int i = 0; i < 2; i++) {
+			lv_obj_t *p = pulsante(gi_box, i ? 140 : iw - 152, 54, i ? C_KO : 0xFFFFFF, i ? 40 : 30, i ? C_KO : C_TXT, T[i]);
+			lv_obj_align(p, i ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
+			lv_obj_add_event_cb(p, su_gioco, LV_EVENT_CLICKED, (void *)(i ? "chiudi" : "apri"));
+		}
 	}
 	premibili(gi_box);
 	tempo_gioco();
@@ -203,6 +226,7 @@ static void mostra_chiamata(void)
 	lv_obj_set_style_bg_opa(arr_box, 190, 0);
 	lv_obj_add_flag(arr_box, LV_OBJ_FLAG_CLICKABLE);     /* sotto non si tocca niente per sbaglio */
 	lv_obj_t *p = scheda(arr_box, 600, 440);
+	lv_obj_add_flag(p, LV_OBJ_FLAG_USER_2);
 	lv_obj_center(p);
 	lv_obj_t *a = base(p);
 	lv_obj_set_size(a, 128, 128);

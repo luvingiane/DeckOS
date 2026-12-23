@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SFONDO_W, SFONDO_H = 1024, 600
 ARTE = 600
+ARTE_X = 84             # la copertina parte subito a destra della dock (4 + 76 + 4), non ci passa sotto
 GIOCO_W = 1024
 # zone di vetro del deck, uguali in ui.c: dock e fascia dei riquadri di Casa (x, y, larghezza, altezza)
 VETRI = {"v": (4, 4, 76, 592), "t": (104, 362, 896, 226), "q": (664, 14, 336, 574),   # dock, riquadri in riga, riquadri in griglia
@@ -171,7 +172,8 @@ def copertina(dati, gioco=False):
     if gioco:
         r = min(im.width / GIOCO_W, im.height / ARTE)
         w, h = GIOCO_W * r, ARTE * r
-        q = im.crop((round((im.width - w) / 2), round((im.height - h) / 2), round((im.width + w) / 2), round((im.height + h) / 2)))
+        # le immagini di Steam sono 21:9 o 32:9 col logo a sinistra: si tiene la parte destra, dove stanno i personaggi
+        q = im.crop((round(im.width - w), round((im.height - h) / 2), im.width, round((im.height + h) / 2)))
     acc = accento(q)
     # le copertine chiare si abbassano: sopra ci va testo bianco
     media = float(np.asarray(q.convert("L").resize((32, 32))).mean())
@@ -190,25 +192,33 @@ def copertina(dati, gioco=False):
     elif larga16:   # finisce prima del fondo: dove sta il titolo si attenua, le miniature hanno spesso scritte loro
         alfa = np.full(larga, 0.80)[None, :] * np.interp(y / alta, [0, 0.30, 0.52, 0.8, 1], [1, 1, 0.30, 0.16, 0])[:, None]
     else:
-        alfa = np.tile(np.interp(x, [0, 0.55, 0.80, 1], [0.58, 0.54, 0.20, 0]), (alta, 1))
+        # entra sfumando accanto alla dock (non si vede dove comincia), piena al centro, svanisce a destra
+        alfa = np.tile(np.interp(x, [0, 0.55, 0.82, 1], [0.82, 0.80, 0.30, 0]), (alta, 1))
     # anche dove l'arte e' trasparente la fascia in alto resta scura
     alfa = np.maximum(alfa, np.interp(y, [0, 40, 130], [0.75, 0.70, 0])[:, None] * (1 if larga == GIOCO_W else np.interp(x, [0, 0.8, 1], [1, 1, 0])[None, :]))
+    if larga == ARTE:      # accanto alla dock: entra sfumando, fascia in alto compresa, senza bordo che si veda
+        alfa = alfa * np.interp(x, [0, 0.10, 0.32], [0, 0.35, 1])[None, :]
 
-    # sfocata a bassa risoluzione (veloce e morbida), poi scurita
-    p = q.resize((128, 128), Image.BILINEAR).crop((0, 26, 128, 101)).filter(ImageFilter.GaussianBlur(9))
+    # dietro: la copertina sfocata a tutto schermo (a bassa risoluzione: veloce e morbida), scurita quanto basta per il testo
+    p = q.resize((128, 128), Image.BILINEAR).crop((0, 26, 128, 101)).filter(ImageFilter.GaussianBlur(7))
     sf = np.asarray(p.resize((SFONDO_W, SFONDO_H), Image.BICUBIC)).astype(np.float32)
-    sf = np.array(BASE_SFONDO) * 0.70 + sf * 0.30
+    sf = np.array(BASE_SFONDO) * 0.30 + sf * 0.70
+    sf *= np.interp(np.arange(SFONDO_H), [0, 40, 130], [0.55, 0.65, 1])[:, None, None]   # in alto: sorgente e volume
 
     # vetro: cio' che si vede sotto dock e riquadri, sfocato davvero e appena tinto
     sotto = sf.copy()
     k = alfa[..., None]
-    sotto[:alta, :larga] = sotto[:alta, :larga] * (1 - k) + arte * k
-    v = Image.fromarray(np.clip(sotto, 0, 255).astype(np.uint8)).resize((256, 150), Image.BOX).filter(ImageFilter.GaussianBlur(5)).resize((SFONDO_W, SFONDO_H), Image.BICUBIC)
-    v = np.asarray(v).astype(np.float32)
+    ax = 0 if larga == GIOCO_W else ARTE_X
+    sotto[:alta, ax:ax + larga] = sotto[:alta, ax:ax + larga] * (1 - k) + arte * k
+    vp = Image.fromarray(np.clip(sotto, 0, 255).astype(np.uint8)).resize((256, 150), Image.BOX).filter(ImageFilter.GaussianBlur(5))
+    v = np.asarray(vp.resize((SFONDO_W, SFONDO_H), Image.BICUBIC)).astype(np.float32)
     # la dock e' piu' scura: ha icone piccole e grigie
     tinto = lambda n, z: z * (0.52 if n in "vp" else 0.76) + np.array(TINTA_VETRO) * (0.40 if n in "vp" else 0.24)   # dock e pagine piu' scure: tanto testo
     # niente vetro a schermo intero ("p", 1,2 MB) per le copertine: sopra a Casa e Audio le finestre sono piene
-    vetri = {n: (w, h, "5", a565(tinto(n, v[y0:y0 + h, x0:x0 + w])).tobytes()) for n, (x0, y0, w, h) in VETRI.items() if n != "p"}
+    tinto_c = lambda n, z: z * (0.70 if n == "v" else 0.76) + np.array(TINTA_VETRO) * (0.22 if n == "v" else 0.24)   # la dock lascia passare lo sfondo
+    vetri = {n: (w, h, "5", a565(tinto_c(n, v[y0:y0 + h, x0:x0 + w])).tobytes()) for n, (x0, y0, w, h) in VETRI.items() if n != "p"}
+    # ...ma le finestre sopra (chiamata, conferme, uscite) un vetro lo vogliono: a 1/4 (77 KB), il box lo ingrandisce; e' gia' sfocato
+    vetri["o"] = (256, 150, "5", a565(tinto("p", np.asarray(vp).astype(np.float32))).tobytes())
     arte = (larga, alta, "M", a565(arte).tobytes() + (alfa * 255).astype(np.uint8).tobytes())
     return arte, (SFONDO_W, SFONDO_H, "5", a565(sf).tobytes()), acc, vetri
 

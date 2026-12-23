@@ -5,6 +5,7 @@
 #include "model.h"
 #include "proto.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static uint32_t buf[1024 * 60], t_ms;
@@ -23,6 +24,9 @@ static void avanza(int ms) { for (int i = 0; i < ms; i += 5) { t_ms += 5; lv_tim
 
 void deck_comando(const char *a, const char *i, const char *v) { comandi++; snprintf(ultimo, sizeof ultimo, "%s %s %s", a, i, v); }
 void proto_istantanea(const stato_t *n) { S = *n; }
+void proto_chiave(const char *h) { (void)h; }
+void proto_indirizzi(const char *l) { (void)l; }
+void proto_sfida(const char *n) { (void)n; }
 
 static int ha_azione(lv_obj_t *o)
 {
@@ -76,6 +80,7 @@ int main(int argc, char **argv)
 	static char b[1 << 16];
 	for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) if (proto_dati(b, n) < 0) return 2;
 	fclose(f);
+	ui_casa_disposizione(getenv("CASA"));
 	ui_crea();
 	ui_aggiorna(&S);
 	avanza(400);
@@ -233,6 +238,22 @@ int main(int argc, char **argv)
 		avanza(40); giu = 0; avanza(60);
 		atteso(comandi == 1 && strstr(ultimo, S.app[k].id), "il tocco resta valido se la lista si aggiorna");
 	}
+	/* Casa a pagine: strisciare sui riquadri cambia pagina (in riga in su, in griglia verso sinistra) e non tocca il riquadro */
+	ui_mostra_pagina(0);
+	S.n_casa = 20;
+	for (int i = 0; i < 20; i++) snprintf(S.casa[i], sizeof S.casa[0], "ia");
+	S.titolo[0] = 0; S.in_riproduzione = 0; S.gioco[0] = 0; S.voce = 0; S.arr_id[0] = 0;
+	ui_aggiorna(&S); avanza(300);
+	const char *cd = getenv("CASA");
+	int griglia = cd && strcmp(cd, "riga");
+	dito = griglia ? (lv_point_t){ 760, 150 } : (lv_point_t){ 210, 470 };
+	int p0 = ui_casa_pagina();
+	comandi = 0;
+	giu = 1; avanza(40);
+	for (int k = 0; k < 10; k++) { if (griglia) dito.x -= 8; else dito.y -= 8; avanza(30); }
+	giu = 0; avanza(400);
+	printf("  Casa %s: pagina %d -> %d, comandi %d (%s)\n", cd ? cd : "riga", p0, ui_casa_pagina(), comandi, ultimo);
+	atteso(ui_casa_pagina() == p0 + 1, "strisciare sui riquadri cambia pagina");
 	printf("%s: %d punti provati, %d errori\n", errori ? "MALE" : "BENE", punti, errori);
 	return errori != 0;
 }

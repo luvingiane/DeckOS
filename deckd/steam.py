@@ -14,6 +14,25 @@ def _chiedi(metodo, chiave, **p):
         return json.loads(x.read())
 
 
+# quello che i computer possono chiedere all'hub con la sua chiave: solo letture, solo queste
+PER_I_COMPUTER = {"ISteamUserStats/GetPlayerAchievements/v1/": ("appid", "steamid", "l")}
+
+
+def per_un_computer(chiave, metodo, p):
+    """Una lettura della Web API per conto di un computer collegato (la chiave resta sull'hub)."""
+    if metodo not in PER_I_COMPUTER:
+        raise ValueError("metodo non permesso")
+    q = {k: str(p[k])[:40] for k in PER_I_COMPUTER[metodo] if k in p}
+    r = urllib.request.Request("https://api.steampowered.com/" + metodo + "?" + urllib.parse.urlencode(q), headers={"x-webapi-key": chiave})
+    try:
+        with urllib.request.urlopen(r, timeout=10) as x:
+            return json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 403):   # gioco senza obiettivi, o profilo privato: Steam risponde cosi'
+            return {}
+        raise
+
+
 def amici_in_gioco(chiave, io, chiedi=_chiedi):
     """({id gioco: [nomi]}, errore)."""
     try:

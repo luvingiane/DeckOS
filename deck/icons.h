@@ -88,6 +88,27 @@
 #define ICO_ADD ""
 #define ICO_REMOVE ""
 #define ICO_IMAGE ""
+#define ICO_CLOSE_FULLSCREEN ""
+#define ICO_SUNNY ""
+#define ICO_CLEAR_NIGHT ""
+#define ICO_PARTLY_CLOUDY_DAY ""
+#define ICO_RAINY ""
+#define ICO_THUNDERSTORM ""
+#define ICO_WEATHER_SNOWY ""
+#define ICO_FOGGY ""
+#define ICO_CALENDAR_MONTH ""
+#define ICO_EVENT ""
+#define ICO_CHAT ""
+#define ICO_WATER_DROP ""
+#define ICO_AIR ""
+#define ICO_THERMOSTAT ""
+#define ICO_UMBRELLA ""
+#define ICO_ECO ""
+#define ICO_WB_TWILIGHT ""
+#define ICO_LIGHT_MODE ""
+#define ICO_HUMIDITY_PERCENTAGE ""
+#define ICO_PODCASTS ""
+#define ICO_REPLAY ""
 #ifdef ICO_TABELLA
 static const struct { const char *nome, *ico; } ICO_NOMI[] = {
 	{ "home", ICO_HOME },
@@ -179,5 +200,26 @@ static const struct { const char *nome, *ico; } ICO_NOMI[] = {
 	{ "add", ICO_ADD },
 	{ "remove", ICO_REMOVE },
 	{ "image", ICO_IMAGE },
+	{ "close_fullscreen", ICO_CLOSE_FULLSCREEN },
+	{ "sunny", ICO_SUNNY },
+	{ "clear_night", ICO_CLEAR_NIGHT },
+	{ "partly_cloudy_day", ICO_PARTLY_CLOUDY_DAY },
+	{ "rainy", ICO_RAINY },
+	{ "thunderstorm", ICO_THUNDERSTORM },
+	{ "weather_snowy", ICO_WEATHER_SNOWY },
+	{ "foggy", ICO_FOGGY },
+	{ "calendar_month", ICO_CALENDAR_MONTH },
+	{ "event", ICO_EVENT },
+	{ "chat", ICO_CHAT },
+	{ "water_drop", ICO_WATER_DROP },
+	{ "air", ICO_AIR },
+	{ "thermostat", ICO_THERMOSTAT },
+	{ "umbrella", ICO_UMBRELLA },
+	{ "eco", ICO_ECO },
+	{ "wb_twilight", ICO_WB_TWILIGHT },
+	{ "light_mode", ICO_LIGHT_MODE },
+	{ "humidity_percentage", ICO_HUMIDITY_PERCENTAGE },
+	{ "podcasts", ICO_PODCASTS },
+	{ "replay", ICO_REPLAY },
 };
 #endif

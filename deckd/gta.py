@@ -221,5 +221,5 @@ class Gioco:
             if armi:
                 r += [("DT", "Armi")]
                 r += [("DV", "app_fn", voce("arma", a["h"]), f"{a['n']} · {a['a']}", int(a["h"] == self.w.get("cur")), 1, "my_location") for a in armi[:40]]
-        r += [("DT", "Gioco"), ("DV", "app_fn", voce("chiudi"), "Chiudi GTA VI", -1, 1, "close", "Chiudere GTA VI?", "Quello che non hai salvato si perde.")]
+        r += [("DT", "Gioco"), ("DV", "app_fn", voce("chiudi"), "Chiudi GTA VI", -1, 1, "close", "Chiudere GTA VI?", "I dati non salvati verranno persi.")]
         return r

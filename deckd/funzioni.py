@@ -133,7 +133,10 @@ def gioco_in_corso(base=Path.home() / ".local/share/Steam"):
             nome, img = s[0] or nome, s[1]
         else:                                       # l'immagine scelta a mano dentro Steam vince su quella ufficiale
             img = next(base.glob(f"userdata/[1-9]*/config/grid/{i}_hero.[jpw]*"), img)
-        return {"id": i, "pid": int(p.parent.name), "nome": nome, "da": int(boot + avvio), "minuti": minuti, "immagine": str(img) if img else ""}
+        # il logo (la scritta del titolo, trasparente): scelto a mano nella griglia, o quello ufficiale nella cache
+        logo = next(base.glob(f"userdata/*/config/grid/{i}_logo.png"), None) or (next(c.rglob("logo.png"), None) if c.is_dir() else None)
+        return {"id": i, "pid": int(p.parent.name), "nome": nome, "da": int(boot + avvio), "minuti": minuti, "immagine": str(img) if img else "",
+                "logo": str(logo) if logo else ""}
     return None
 
 

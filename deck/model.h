@@ -24,8 +24,9 @@ typedef struct {
 	int uptime;                 /* secondi */
 	gapp_t app[MAX_GAPP]; int n_app;
 	char marchio[24], marchio40[24];   /* logo della distribuzione, 28 e 40 pixel */
+	char gpu[48];               /* la scheda video passata alla VM (hostpci), "" se nessuna */
 } guest_t;
-typedef struct { char id[64]; char nome[48]; char logo[24]; int attiva; } app_t;   /* attiva 2 = in primo piano */
+typedef struct { char id[64]; char nome[48]; char logo[24]; int attiva, fissa; } app_t;   /* attiva 2 = in primo piano; fissa 0 = solo aperta */
 typedef struct { char nome[48]; char logo[24]; int parla, muto; } persona_t;
 typedef struct { char id[24], nome[48], so[48], ultimo[40], logo[24]; int vivo, qui, cpu, mem, maxmem, disco, temp, uptime, batt; } pc_t;   /* temp, batt -1 = non c'e' */
 
@@ -44,9 +45,14 @@ typedef struct {
 	char pip[48];               /* finestra PiP aperta sul PC */
 	int pip_si;                 /* cio' che suona e' un video che si puo' mettere in PiP */
 	char gioco[80], gioco_id[16], gioco_amici[96]; long gioco_da; int gioco_min;   /* gioco Steam in corso */
+	char gioco_logo[24], gioco_logo_p[24];   /* il logo di Steam (la scritta del titolo) al posto del nome: player, scheda */
 	char gioco_perf[96];        /* "CPU 45% 61 °C · GPU 80% 67 °C · 60 fps" (deckd/prestazioni.py) */
 	char vetro[24];             /* v+chiave: vetro della dock, t+chiave: fascia dei riquadri di Casa */
-	char casa[6][96];           /* cosa mostrano i riquadri di Casa (4, o 6 in griglia 2x3) */
+#define MAX_CASA 24
+	char casa[MAX_CASA][96];    /* cosa mostrano i riquadri di Casa, a pagine da 4 (6 in griglia 2x3); "" = vuoto */
+	int n_casa;
+#define MAX_WID 8
+	struct { char id[16], ico[24], val[24], nome[40], sub[64], logo[24]; uint32_t col; } wid[MAX_WID]; int n_wid;   /* meteo, calendario, messaggi (righe X) */
 	char casa_disp[8];          /* disposizione di Casa: "riga", "2x2", "2x3" */
 	int pausa_s;                /* in pausa, dopo quanto Casa torna all'orologio (0 = mai) */
 	int airplay_s;              /* senza suonare, dopo quanto la sessione AirPlay si chiude (0 = mai) */
@@ -86,6 +92,7 @@ typedef struct {
 	struct { char chi[16], nome[28], nota[40]; int resta; } lim[3]; int n_lim;   /* abbonamenti: resta in %, -1 = CLI scollegata */
 
 	int lum_box, lum_monitor, monitor_ok;
+	struct { char id[24], nome[32]; int lum; } mon[4]; int n_mon;   /* tutti i monitor del PC (righe O) */
 	char modo_rete[12];         /* auto, lan, tailscale */
 	int spegnimento_s;
 	char lingua[4];             /* "it" o "en" */          /* 0 = mai */
@@ -130,7 +137,9 @@ void ui_app_chiudi(void);
 void ui_video_solo(int si);                   /* PiP senza comandi: restano il video e la dock */
 int ui_video_dissolvi(void);                 /* i comandi stanno comparendo (1) o sparendo (-1) al prossimo disegno; poi torna 0 */
 void ui_video_prova_solo(void);              /* come un tocco sul video */
-void ui_prova_lettori(int apri);             /* come un tocco sulla sorgente; 0 la richiude */
+void ui_prova_lettori(int apri);
+void ui_prova_uscite(void);
+int ui_casa_pagina(void);             /* come un tocco sulla sorgente; 0 la richiude */
 int ui_video_veglia(void);                   /* si sta guardando: lo schermo non si spegne */
 const char *ui_video_chi(int *pieno);        /* la finestra da mostrare adesso, "" se nessuna; pieno = 0: sotto al player */
 void ui_video_posto(int *xywh);

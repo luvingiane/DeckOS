@@ -85,6 +85,8 @@ class Lettori:
             da_poco = not t or ora - self.suonava[n] < t
             if stato != "Playing" and not (titolo and stato in ("Paused", "Stopped") and da_poco):
                 continue
+            if not titolo and not m.get("xesam:url"):   # sessione AirPlay aperta ma muta (l'iPhone tiene il collegamento): niente da mostrare
+                continue
             corto = n[len(PREF):].split(".")[0]
             artista = m.get("xesam:artist") or []
             trovati.append({

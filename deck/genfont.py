@@ -11,7 +11,10 @@ lock desktop_windows computer sports_esports cast tune dark_mode light_mode ther
 power_settings_new memory storage schedule speed update hard_drive terminal album power wifi_off close developer_board
 deployed_code graphic_eq bolt arrow_upward database timer shuffle repeat repeat_one expand_more call call_end mic
 mic_off headphones headset_off logout backup shield sell arrow_downward warning mode_fan open_in_new menu chevron_right
-arrow_back bedtime smart_toy payments wifi_password pip_exit pip translate add remove image""".split()
+arrow_back bedtime smart_toy payments wifi_password pip_exit pip translate add remove image close_fullscreen
+sunny clear_night partly_cloudy_day rainy thunderstorm weather_snowy foggy calendar_month event chat
+water_drop air thermostat umbrella eco wb_twilight light_mode humidity_percentage
+podcasts replay""".split()
 TESTO = "0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2018-0x201F,0x2022,0x2026,0x2192,0x00B0,0x00B7"
 TESTO_PIU = TESTO + ",0x100-0x17F,0x370-0x3FF,0x400-0x45F"   # latino esteso, greco, cirillico (Inter li ha)
 

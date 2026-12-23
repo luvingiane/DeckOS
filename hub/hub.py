@@ -153,7 +153,7 @@ class Hub(Casa):
                     f = self.attese.pop(m["n"])
                     if not f.done():
                         f.set_result(m)
-                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi", "box", "sfondo"):
+                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi", "box", "sfondo", "steam"):
                     self.tieni(self.richiesta(id_, m, w))
         except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
@@ -196,6 +196,10 @@ class Hub(Casa):
                     self.salva()
                     log("rete WiFi", m["az"], s, "da", self.c["dispositivi"][da]["nome"])
                 r["v"] = self.c["wifi"]
+            elif m["t"] == "steam":    # obiettivi e simili: la chiave Steam resta qui
+                k = self.c["steam"]["chiave"]
+                r["v"] = await asyncio.to_thread(steam.per_un_computer, k, str(m.get("m")), m.get("p") or {}) if k else None
+                r["e"] = None if k else "Manca la chiave Steam nell'hub"
             elif m["t"] == "finestra" and str(m["k"]).startswith("pc:"):
                 a = str(m["k"])[3:]
                 v = self.vivi.get(a)

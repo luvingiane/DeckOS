@@ -40,33 +40,68 @@ LV_FONT_DECLARE(i_22); LV_FONT_DECLARE(i_28); LV_FONT_DECLARE(i_40); LV_FONT_DEC
 #define DOCK_H (600 - 2 * DOCK_Y)
 #define DOCK_W 76
 #define PAG_X 104
-/* Casa: riquadri in riga sotto al player (0), o in griglia 2x2 / 2x3 nella meta' destra (2, 3), accanto alla copertina */
+/* Casa: riquadri in riga sotto al player (0), o in griglia 2x3 / 2x4 nella meta' destra (3, 4), sotto la barra del volume */
 #define G_T 160                 /* larghezza di un riquadro in griglia: due colonne, un terzo dello schermo */
 #define G_W (2 * G_T + 16)
 #define G_X (1000 - G_W)
-#define G_Y 14
-#define G_H 574
+#define G_Y 80                  /* come le pagine: sopra c'e' la barra del volume, larga tutto lo schermo */
+#define G_H 508
+#define G_VETRO_Y 14            /* da dove parte il vetro "q" che prepara deckd (immagini.VETRI) */
 static int casa_g;
-void ui_casa_disposizione(const char *d) { casa_g = d && !strcmp(d, "2x3") ? 3 : d && !strcmp(d, "2x2") ? 2 : 0; }
+void ui_casa_disposizione(const char *d) { casa_g = !d || !strcmp(d, "riga") ? 0 : !strcmp(d, "2x3") ? 3 : 4; }   /* "2x2" di prima: 2x4 */
 #define PAG_Y 80
 #define PAG_W 900
 #define PAG_H 508
 
-enum { P_CASA, P_AUDIO, P_LUCI, P_SERVER, P_PC, P_APP, P_IA, P_SCHERMI, P_OPZIONI, N_PAGINE };
-static const char *NOMI[N_PAGINE] = { "Casa", "Audio", "Luci", "Server", "PC", "App", "IA", "Schermi", "Opzioni" };
-static const char *TITOLI[N_PAGINE] = { "Casa", "Audio", "Luci", "Server", "Computer", "Applicazioni", "Intelligenza artificiale", "Schermi", "Impostazioni" };
-static const char *ICONE[N_PAGINE] = { ICO_HOME, ICO_MUSIC_NOTE, ICO_LIGHTBULB, ICO_DNS, ICO_COMPUTER, ICO_APPS, ICO_SMART_TOY, ICO_MONITOR, ICO_SETTINGS };
+/* P_DETT: il dettaglio di un riquadro (widget, gioco, app), descritto da deckd come le finestre; non sta nella dock */
+/* P_GIOCHI: la libreria di Steam; la disegna deckd come le finestre, dentro P_DETT (vedi ui_mostra_pagina) */
+enum { P_CASA, P_AUDIO, P_LUCI, P_SERVER, P_PC, P_APP, P_GIOCHI, P_PODCAST, P_IA, P_SCHERMI, P_OPZIONI, P_DETT, N_PAGINE };
+static char dett_tit[64];
+static int dett_radice;           /* il dettaglio e' una pagina della dock (Giochi): niente tasto indietro */
+static const char *NOMI[N_PAGINE] = { "Casa", "Audio", "Luci", "Computer", "PC", "App", "Giochi", "Podcast", "IA", "Schermi", "Opzioni", "" };
+static const char *TITOLI[N_PAGINE] = { "Casa", "Audio", "Luci", "Computer e server", "Computer", "Applicazioni", "Giochi", "Podcast", "Intelligenza artificiale", "Schermi", "Impostazioni", dett_tit };
+static const char *ICONE[N_PAGINE] = { ICO_HOME, ICO_MUSIC_NOTE, ICO_LIGHTBULB, ICO_DNS, ICO_COMPUTER, ICO_APPS, ICO_SPORTS_ESPORTS, ICO_PODCASTS, ICO_SMART_TOY, ICO_MONITOR, ICO_SETTINGS, ICO_INFO };
 /* le pagine che senza PC non hanno niente da fare */
-static const int SERVE_PC[N_PAGINE] = { 0, 0, 1, 1, 1, 1, 1, 0, 0 };
+static const int SERVE_PC[N_PAGINE] = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1 };
 
 /* pagine a tutto schermo, senza titolo: il pannello di cio' che suona arriva ai bordi */
-static const int PIENA[N_PAGINE] = { 1, 1, 0, 0, 0, 0, 0, 0, 0 };
+static const int PIENA[N_PAGINE] = { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static int dett_da;               /* da dove si e' aperto il dettaglio: ci torna il tasto indietro */
 
 static stato_t S;                 /* ultima copia dello stato */
 static int pagina = P_CASA;
 static uint32_t acc = C_ACC0;      /* accento attuale */
 static lv_obj_t *nav_btn[N_PAGINE], *nav_ico[N_PAGINE];
 static lv_obj_t *pag[N_PAGINE], *contenuto[N_PAGINE], *senza_pc[N_PAGINE];
+static lv_obj_t *dett_via;
+static lv_obj_t *ap_mod_btn;        /* "Modifica" della pagina App (ui_pagine.c) */
+static int ap_modifica;
+/* un'immagine al lato voluto (il piu' lungo): scala esplicita dall'angolo. LV_IMAGE_ALIGN_STRETCH qui non va: calcola
+ * la scala dalla larghezza prima dell'impaginazione, e si vede un pezzo dell'immagine a grandezza piena */
+/* dentro mw x mh, senza ingrandire; torna l'altezza vera (lv_obj_get_height vale solo dopo l'impaginazione) */
+static int img_entro(lv_obj_t *o, const lv_image_dsc_t *d, int mw, int mh)
+{
+	int w = d->header.w, h = d->header.h, s = LV_SCALE_NONE;
+	if (w > mw) s = LV_SCALE_NONE * mw / w;
+	if (h * s / LV_SCALE_NONE > mh) s = LV_SCALE_NONE * mh / h;
+	lv_image_set_src(o, d);
+	if (s >= LV_SCALE_NONE) return h;
+	lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TOP_LEFT);
+	lv_image_set_pivot(o, 0, 0);
+	lv_image_set_scale(o, s);
+	lv_obj_set_size(o, w * s / LV_SCALE_NONE, h * s / LV_SCALE_NONE);
+	return h * s / LV_SCALE_NONE;
+}
+static void img_lato(lv_obj_t *o, const lv_image_dsc_t *d, int lato)
+{
+	int m = LV_MAX(d->header.w, d->header.h);
+	lv_image_set_src(o, d);
+	if (m <= lato) return;
+	lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TOP_LEFT);   /* centrata in un oggetto piu' piccolo uscirebbe in alto a sinistra */
+	lv_image_set_pivot(o, 0, 0);
+	lv_image_set_scale(o, LV_SCALE_NONE * lato / m);
+	lv_obj_set_size(o, d->header.w * lato / m, d->header.h * lato / m);
+}          /* il tasto indietro del dettaglio */
 static lv_obj_t *titolo, *avviso, *avviso_lbl, *dock_box, *dock_ora, *dock_rete, *dock_ts, *sfondo[2];
 static int sfondo_su;              /* quale dei due sfondi è sopra */
 
@@ -167,6 +202,7 @@ static const lv_image_dsc_t *sagoma(int w, int h, int r)
 static int pagina_musica(void) { return S.collegato && (pagina == P_CASA || pagina == P_AUDIO); }
 static const char *vetro_ora(void) { return pagina_musica() || !S.vetro_fisso[0] ? S.vetro : S.vetro_fisso; }
 
+static lv_obj_t *modale;
 static void disegna_vetro(lv_event_t *e)
 {
 	lv_obj_t *o = lv_event_get_current_target(e);
@@ -179,13 +215,19 @@ static void disegna_vetro(lv_event_t *e)
 	int si = strcmp(S.vetro_modo, "no") && (dock || strcmp(S.vetro_modo, "dock"));
 	snprintf(k, sizeof k, "%c%s", dock ? 'v' : pag ? 'p' : casa_g ? 'q' : 't', vk);
 	const lv_image_dsc_t *d = si && vk[0] && !video_sotto() ? deck_immagine(k) : NULL;
+	/* finestra sopra (USER_2: conferme, uscite, chiamata) dove il vetro "p" non c'e' (copertine e giochi: 1,2 MB):
+	 * quello piccolo "o", a 1/4, ingrandito; e' gia' sfocato */
+	int velo = !d && si && vk[0] && lv_obj_has_flag(o, LV_OBJ_FLAG_USER_2) && !video_sotto();
+	if (velo) { k[0] = 'o'; d = deck_immagine(k); if (!d) velo = 0; }
+	lv_area_t i = { dock ? DOCK_X : pag ? 0 : casa_g ? G_X : PAG_X, dock ? DOCK_Y : pag ? 0 : casa_g ? G_VETRO_Y : 362, 0, 0 };
+	if (velo) i.x1 = i.y1 = 0;
 	if (d) {
-		lv_area_t i = { dock ? DOCK_X : pag ? 0 : casa_g ? G_X : PAG_X, dock ? DOCK_Y : pag ? 0 : casa_g ? G_Y : 362, 0, 0 };
 		i.x2 = i.x1 + d->header.w - 1; i.y2 = i.y1 + d->header.h - 1;
 		lv_draw_image_dsc_t n;
 		lv_draw_image_dsc_init(&n);
 		n.src = d;
 		n.image_area = a;
+		if (velo) { n.scale_x = n.scale_y = LV_SCALE_NONE * 1024 / d->header.w; n.pivot.x = n.pivot.y = 0; n.image_area = i; }
 		/* la maschera degli angoli costa pixel per pixel: solo nei quattro angoli; il resto e' una copia semplice */
 		int w = lv_area_get_width(&a), h = lv_area_get_height(&a), r = LV_MIN(lv_obj_get_style_radius(o, 0), LV_MIN(w, h) / 2);
 		const lv_image_dsc_t *m = sagoma(w, h, r);
@@ -199,17 +241,30 @@ static void disegna_vetro(lv_event_t *e)
 		for (int p = 0; p < 7; p++) {
 			if (!lv_area_intersect(&c, &prima, &parti[p])) continue;
 			n.bitmap_mask_src = p >= 3 ? m : NULL;
+			if (velo && p >= 3) {                /* sfondo con alfa proprio (RGB565A8): la maschera non regge, l'angolo si fa a righe */
+				int su = p == 3 || p == 4, sx = p == 3 || p == 5;
+				for (int t = 0, in = 0; t < r; t++) {
+					for (in = 0; in < r; in++) { int dx = 2 * (r - in) - 1, dy = 2 * (r - t) - 1; if (dx * dx + dy * dy <= 4 * r * r) break; }
+					lv_area_t g = { sx ? a.x1 + in : a.x2 - r + 1, su ? a.y1 + t : a.y2 - t, sx ? a.x1 + r - 1 : a.x2 - in, su ? a.y1 + t : a.y2 - t }, gc;
+					if (!lv_area_intersect(&gc, &prima, &g)) continue;
+					n.bitmap_mask_src = NULL;
+					l->_clip_area = gc;
+					lv_draw_image(l, &n, &i);
+				}
+				continue;
+			}
 			if (p >= 3 && !m) continue;          /* niente maschera: angolo vuoto piuttosto che squadrato */
 			l->_clip_area = c;
 			lv_draw_image(l, &n, &i);
 		}
 		l->_clip_area = prima;
-		return;
+		if (!velo) return;
 	}
 	lv_draw_rect_dsc_t r;
 	lv_draw_rect_dsc_init(&r);
 	r.bg_color = C(dock ? C_DOCK : C_CARD);
-	r.bg_opa = pag || !si ? 235 : video_sotto() ? VETRO_TINTA : dock ? 215 : 200;   /* senza vetro, o sopra al video: quasi piene */   /* sopra al video anche la dock e' vetro sfocato */
+	r.bg_color = velo ? lv_color_make(24, 32, 52) : r.bg_color;     /* immagini.TINTA_VETRO */
+	r.bg_opa = velo ? 40 : pag || !si ? 235 : video_sotto() ? VETRO_TINTA : dock ? 215 : 200;   /* senza vetro, o sopra al video: quasi piene */   /* sopra al video anche la dock e' vetro sfocato */
 	r.radius = lv_obj_get_style_radius(o, 0);
 	lv_draw_rect(lv_event_get_layer(e), &r, &a);
 }
@@ -328,7 +383,6 @@ static const char *nome_srv(void) { return S.srv_nome[0] ? S.srv_nome : "Server"
 
 /* ------------------------------------------------------------ finestre modali */
 #include <stdlib.h>
-static lv_obj_t *modale;
 static char mod_az[32], mod_id[96], mod_val[32];
 
 static void chiudi_modale(lv_event_t *e) { (void)e; if (modale) { lv_obj_delete(modale); modale = NULL; } }
@@ -368,6 +422,7 @@ static lv_obj_t *apri_modale(const char *tit, const char *msg, int w)
 	lv_obj_add_flag(modale, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);   /* USER_1: un velo, non si accende */
 	lv_obj_add_event_cb(modale, fuori_modale, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *c = scheda(modale, w, LV_SIZE_CONTENT);    /* di vetro anche lei */
+	lv_obj_add_flag(c, LV_OBJ_FLAG_USER_2);               /* sopra a copertine e giochi: il vetro piccolo */
 	lv_obj_center(c);
 	lv_obj_set_style_pad_all(c, 28, 0);
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
@@ -512,10 +567,11 @@ static void imposta_sfondo(const char *k)
 /* ------------------------------------------------------------ navigazione */
 /* solo cio' che e' configurato: luci, server e IA dipendono da servizi che si possono non avere */
 /* chiave della pagina per Opzioni e deckd ("" = non si toglie dalla dock) */
-static const char *CHIAVE_PAG[N_PAGINE] = { "", "audio", "luci", "server", "pc", "app", "ia", "schermi", "" };
+static const char *CHIAVE_PAG[N_PAGINE] = { "", "audio", "luci", "server", "pc", "app", "giochi", "podcast", "ia", "schermi", "", "" };
 
 static int nascosta(int p)
 {
+	if (p == P_AUDIO || p == P_DETT || p == P_PC) return 1;   /* player allargato e dettaglio dai riquadri; i PC stanno in "Computer e server" */
 	if (!CHIAVE_PAG[p][0]) return 0;
 	const char *s = S.dock_nascoste, *k = CHIAVE_PAG[p];
 	size_t n = strlen(k);
@@ -527,7 +583,7 @@ static int nascosta(int p)
 static int configurata(int p)
 {
 	if (nascosta(p)) return 0;
-	return p == P_LUCI ? S.luci_conf : p == P_SERVER ? S.srv_conf : p == P_IA ? S.ia_conf : 1;
+	return p == P_LUCI ? S.luci_conf : p == P_SERVER ? S.srv_conf || S.n_pc : p == P_IA ? S.ia_conf : p == P_GIOCHI || p == P_PODCAST ? S.desktop : 1;
 }
 
 /* dock: in alto ora e rete, le pagine al centro, Casa in fondo */
@@ -552,13 +608,17 @@ static void disponi_dock(void)
 static void aggiorna_nav(void)
 {
 	for (int i = 0; i < N_PAGINE; i++) {
-		int a = (i == pagina);
+		int a = (i == pagina), acceso = a || (i == P_CASA && pagina == P_AUDIO) || (pagina == P_DETT && i == dett_da);   /* il player allargato e' Casa */
 		lv_obj_remove_style(nav_btn[i], &st_acc_tinta, 0);
-		if (a) lv_obj_add_style(nav_btn[i], &st_acc_tinta, 0);
-		accenta(nav_ico[i], a, C_TXT2);
+		if (acceso) lv_obj_add_style(nav_btn[i], &st_acc_tinta, 0);
+		accenta(nav_ico[i], acceso, C_TXT2);
 		mostra(pag[i], a);
 	}
-	testo(titolo, PIENA[pagina] ? "" : TITOLI[pagina]);
+	testo_crudo(titolo, PIENA[pagina] ? "" : pagina == P_DETT ? dett_tit : T(TITOLI[pagina]));
+	mostra(dett_via, pagina == P_DETT && !dett_radice);
+	mostra(ap_mod_btn, pagina == P_APP && S.collegato);
+	if (pagina != P_APP && ap_modifica) { ap_modifica = 0; testo(lv_obj_get_child(ap_mod_btn, 0), "Modifica"); }
+	lv_obj_set_x(titolo, PAG_X + (pagina == P_DETT && !dett_radice ? 62 : 4));
 }
 
 static void su_nav(lv_event_t *e) { ui_mostra_pagina((int)(intptr_t)lv_event_get_user_data(e)); }
@@ -570,9 +630,13 @@ static void sfondo_pagina(void);    /* ui_pagine.c */
 void ui_mostra_pagina(int n)
 {
 	if (n < 0 || n >= N_PAGINE) return;
+	if (n == P_PC) n = P_SERVER;          /* i computer stanno in "Computer e server" */
+	if (n == P_GIOCHI) { ui_finestra_apri("giochi:", "Giochi"); return; }   /* la libreria la descrive deckd */
+	if (n == P_PODCAST) { ui_finestra_apri("podcast:", "Podcast"); return; }
 	int prima = pagina;
 	ui_video_solo(0);
 	pagina = n;
+	if (prima == P_DETT && n != P_DETT) ui_finestra_chiudi();   /* uscendo dal dettaglio, deckd smette di mandarlo */
 	ui_app_chiudi();          /* la dock fa uscire da un'app web */
 	aggiorna_nav();
 	sfondo_pagina();
