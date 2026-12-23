@@ -51,14 +51,24 @@ const SCHEDE = {
     Casa() {
         const h = S.homebridge, url = campo("hu", "Indirizzo", { value: h.url }), ut = campo("hn", "Utente", { value: h.utente, autocomplete: "off" }),
             pw = campo("hp", "Password", { type: "password", placeholder: h.ha_password ? "salvata" : "", autocomplete: "new-password" }),
-            ks = campo("sk", "Chiave", { type: "password", placeholder: S.steam.ha_chiave ? "salvata" : "", autocomplete: "new-password" });
+            ks = campo("sk", "Chiave", { type: "password", placeholder: S.steam.ha_chiave ? "salvata" : "", autocomplete: "new-password" }),
+            c = S.calendari, cu = campo("cu", "Apple ID", { value: c.icloud_utente, autocomplete: "off" }),
+            cp = campo("cp", "Password per le app", { type: "password", placeholder: c.ha_password ? "salvata" : "", autocomplete: "new-password" }),
+            cl = campo("cl", "Link iCal privato di Google", { type: "password", placeholder: c.ha_link ? "salvato" : "", autocomplete: "off" }),
+            ml = campo("ml", "Luoghi", { value: S.meteo.join(", ") });
         return [el("div", { className: "carta riga" }, el("span", { className: "punto " + (S.s.srv_ok ? "su" : "") }), el("div", { className: "cresce" }, el("h3", {}, S.s.srv_nome),
             p(S.s.srv_ok ? `CPU ${S.s.srv_cpu}% · memoria ${S.s.srv_mem}% · ${S.guest.filter(g => g.stato === "running").length} macchine accese su ${S.guest.length}` : "Non raggiungibile"))),
         modulo("Luci (Homebridge)", () => fai("homebridge", { url: url.value, utente: ut.value, password: pw.value }, "Luci collegate"),
             p(S.s.luci_ok ? `${S.luci.length} accessori` : S.s.luci_msg), url.pezzi, ut.pezzi, pw.pezzi, giu(el("button", { className: "forte" }, "Collega"))),
         modulo("Amici su Steam", () => fai("steam", { chiave: ks.value }, ks.value ? "Chiave salvata" : "Chiave tolta"),
             p(S.steam.msg || (S.steam.ha_chiave ? `${Object.values(S.amici).flat().length} in gioco adesso` : "Serve una chiave Steam Web API, gratuita, da steamcommunity.com/dev/apikey")),
-            ks.pezzi, giu(el("button", { className: "forte" }, "Salva")))];
+            ks.pezzi, giu(el("button", { className: "forte" }, "Salva"))),
+        modulo("Calendari", () => fai("calendari", { utente: cu.value, password: cp.value, link: cl.value }, "Calendari salvati"),
+            p(c.msg || (c.ha_password || c.ha_link ? `${c.n} eventi nei prossimi 14 giorni` : "iCloud: Apple ID e una password per le app (account.apple.com). Google: il link iCal privato del calendario.")),
+            cu.pezzi, cp.pezzi, cl.pezzi, giu(el("button", { className: "forte" }, "Salva"),
+                (c.ha_password || c.ha_link) && el("button", { className: "via", type: "button", onclick: () => fai("calendari", { azione: "togli" }, "Calendari tolti") }, "Togli"))),
+        modulo("Meteo", () => fai("meteo", { luoghi: ml.value }, "Luoghi salvati"),
+            p("Un riquadro per luogo, separati da virgole."), ml.pezzi, giu(el("button", { className: "forte" }, "Salva")))];
     },
     IA() {
         const i = S.ia, l = i.lavori;

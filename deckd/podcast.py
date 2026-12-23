@@ -1,13 +1,16 @@
 """Podcast per il box: le iscrizioni di GNOME Podcasts (lette, mai scritte), le puntate dai feed RSS, la riproduzione con
 mpv come utente (esce dall'uscita audio scelta, AirPlay compreso) e il punto di ascolto, per riprendere.
-Linux; su Windows serve mpv nel PATH e il socket diventa una pipe: non ancora."""
+Linux e Windows (serve mpv nel PATH; su Windows il socket e' una pipe e le iscrizioni arrivano dall'hub, che le
+conserva da quando le ha pubblicate il deckd di Linux). Su Windows non ancora provato."""
 import email.utils
 import hashlib
+import shutil
 import json
 import os
 import socket
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -39,7 +42,9 @@ class Podcast:
         self.file, self.log = Path(file_punti), log
         self.feed = {}        # show id -> (quando, [puntate])
         self.mappa = {}       # chiave della puntata -> puntata
-        self.proc, self.sock, self.ora = None, str(Path(file_punti).with_suffix(".sock")), None
+        self.proc, self.ora = None, None
+        self.sock = r"\\.\pipe\casa-podcast" if sys.platform == "win32" else str(Path(file_punti).with_suffix(".sock"))
+        self.esterne = []     # Windows: le iscrizioni arrivano dall'hub
         self.blocco = threading.Lock()
         try:
             self.punti = json.loads(self.file.read_text())
@@ -50,7 +55,7 @@ class Podcast:
     def iscrizioni(self):
         """[{id, titolo, immagine, feed}] da GNOME Podcasts."""
         if not DB.exists():
-            return []
+            return list(self.esterne)
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
         try:
             return [{"id": str(i), "titolo": t, "immagine": im or "", "feed": u}
@@ -103,6 +108,13 @@ class Podcast:
 
     # ------------------------------------------------------------ riproduzione
     def _ipc(self, *cmd):
+        if sys.platform == "win32":          # mpv su Windows: una pipe con nome, si legge come un file
+            with open(self.sock, "r+b", buffering=0) as f:
+                f.write(json.dumps({"command": list(cmd)}).encode() + b"\n")
+                while True:
+                    m = json.loads(f.readline() or b"{}")
+                    if "error" in m or not m:
+                        return m.get("data")
         s = socket.socket(socket.AF_UNIX)
         s.settimeout(1)
         try:
@@ -123,6 +135,8 @@ class Podcast:
         if not p:
             raise ValueError("puntata non trovata")
         self.ferma()
+        if not shutil.which("mpv"):
+            raise OSError("Serve mpv")
         da = int(self.punti.get(p["url"], 0))
         self.proc = subprocess.Popen(["mpv", "--no-video", "--no-terminal", "--idle=no", f"--input-ipc-server={self.sock}",
                                       f"--start={da}", f"--force-media-title={p['titolo']}", p["url"]],

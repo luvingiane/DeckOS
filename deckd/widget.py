@@ -3,6 +3,7 @@ e messaggi (Telegram, WhatsApp/ZapZap: non letti e ultimi arrivati dalle notific
 
 Ogni widget da' al box una riga X (id, icona, valore, nome, sotto, colore) e una finestra di dettaglio "wid:<id>".
 Linux e Windows, tutto come utente; i dati restano in memoria."""
+import html
 import json
 import os
 import re
@@ -213,6 +214,57 @@ def fonti_kde():
     return out
 
 
+def _dav(url, metodo, corpo, utente, password, profondita="0"):
+    """Una richiesta CalDAV (PROPFIND, REPORT) con autenticazione di base, su HTTPS: la risposta XML."""
+    import base64
+    r = urllib.request.Request(url, data=corpo.encode(), method=metodo, headers={
+        "Authorization": "Basic " + base64.b64encode(f"{utente}:{password}".encode()).decode(),
+        "Depth": profondita, "Content-Type": "application/xml; charset=utf-8", "User-Agent": "casa-deck"})
+    with urllib.request.urlopen(r, timeout=15) as x:
+        return x.read().decode("utf-8", "replace")
+
+
+def _href(xml, tag):
+    """Il primo <href> dentro <tag> (qualunque prefisso di spazio dei nomi)."""
+    m = re.search(r"<[\w:]*" + tag + r"[^>]*>\s*<[\w:]*href[^>]*>([^<]+)<", xml)
+    return m[1].strip() if m else ""
+
+
+def caldav(utente, password, server="https://caldav.icloud.com", da=None, a=None):
+    """[(nome del calendario, testo ICS)] da un server CalDAV (iCloud: la password e' una password per le app).
+    Solo gli eventi tra da e a (datetime con fuso)."""
+    pf = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop>{}</d:prop></d:propfind>'
+    pr = _href(_dav(server + "/", "PROPFIND", pf.format("<d:current-user-principal/>"), utente, password), "current-user-principal")
+    casa = _href(_dav(urllib.parse.urljoin(server, pr), "PROPFIND", pf.format("<c:calendar-home-set/>"), utente, password), "calendar-home-set")
+    casa = urllib.parse.urljoin(server, casa)
+    elenco = _dav(casa, "PROPFIND", pf.format("<d:displayname/><d:resourcetype/>"), utente, password, "1")
+    out = []
+    z = lambda t: t.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    q = ('<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop>'
+         '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{}" end="{}"/></c:comp-filter>'
+         '</c:comp-filter></c:filter></c:calendar-query>').format(z(da), z(a))
+    for r in re.findall(r"<[\w:]*response[^>]*>(.*?)</[\w:]*response>", elenco, re.S):
+        if not re.search(r"<[\w:]*calendar[\s/>]", r.split("resourcetype", 1)[-1][:300]):
+            continue
+        href = re.search(r"<[\w:]*href[^>]*>([^<]+)<", r)
+        nome = re.search(r"<[\w:]*displayname[^>]*>([^<]*)<", r)
+        if not href:
+            continue
+        risposta = _dav(urllib.parse.urljoin(casa, href[1].strip()), "REPORT", q, utente, password, "1")
+        ics = "\n".join(html.unescape(x) for x in re.findall(r"<[\w:]*calendar-data[^>]*>(.*?)</[\w:]*calendar-data>", risposta, re.S))
+        out.append(((nome[1] if nome else "") or "iCloud", ics))
+    return out
+
+
+def eventi_json(ev):
+    """Gli eventi in una forma che passa per l'hub (JSON): [inizio, fine, tutto il giorno, titolo, luogo, fonte]."""
+    return [[e[0].timestamp(), e[1].timestamp(), e[2], e[3], e[4], e[5]] for e in ev]
+
+
+def eventi_da_json(l, locale):
+    return [(datetime.fromtimestamp(a, locale), datetime.fromtimestamp(b, locale), g, t, lu, f) for a, b, g, t, lu, f in l]
+
+
 class Calendario:
     def __init__(self):
         self.cache = {}       # sorgente -> (quando, testo)
@@ -232,17 +284,17 @@ class Calendario:
                 pass          # resta l'ultima copia buona
         return testo
 
-    def aggiorna(self, fonti):
+    def aggiorna(self, fonti, altri=()):
+        """fonti: [(nome, file o indirizzo ICS)]; altri: eventi gia' letti altrove (l'hub: iCloud, Google), in forma JSON."""
         locale = datetime.now().astimezone().tzinfo
         da = datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
         a = da + timedelta(days=14)
         ev, visti = [], set()
-        for nome, s in fonti:
-            for e in eventi_ics(self.leggi(s), nome, da, a, locale):
-                k = (e[0], e[3])
-                if k not in visti:
-                    visti.add(k)
-                    ev.append(e)
+        tutti = [e for nome, s in fonti for e in eventi_ics(self.leggi(s), nome, da, a, locale)] + eventi_da_json(altri, locale)
+        for e in tutti:
+            if (e[0], e[3]) not in visti:
+                visti.add((e[0], e[3]))
+                ev.append(e)
         self.eventi = sorted(ev, key=lambda e: (e[0], not e[2]))
 
     @staticmethod
@@ -393,4 +445,6 @@ if __name__ == "__main__":
              '   string "application://org.telegram.desktop.desktop"\n', '   array [\n      dict entry(\n         string "count"\n'
              '         variant             int64 3\n      )\n   ]\n'])
     assert m.riga("telegram")[1:4] == ("3", "Telegram", "Mario: ci sei?"), m.riga("telegram")
+    assert _href('<d:multistatus xmlns:d="DAV:"><d:current-user-principal><d:href>/123/principal/</d:href>', "current-user-principal") == "/123/principal/"
+    assert eventi_da_json(eventi_json(e), loc)[0][3] == "Gara, F1finale"
     print("widget: ok")

@@ -26,12 +26,15 @@ sys.path.insert(0, str(CODICE))
 import collegamento as col  # noqa: E402
 import ia  # noqa: E402
 import steam  # noqa: E402
+import widget  # noqa: E402
 from casa import Casa, log  # noqa: E402
 
 DATI = Path(os.environ.get("CASA_DATI", "/data"))
 BASE = {"server": {"nome": "Server", "ip": "", "nodo": "pve", "proxmenux_porta": 8008, "token": "", "avvisi": {}},
         "homebridge": {"url": "", "utente": "", "password": ""},
-        "lavori": "", "steam": {"chiave": ""}, "dispositivi": {}, "wifi": [], "password": ""}
+        "lavori": "", "steam": {"chiave": ""}, "dispositivi": {}, "wifi": [], "password": "",
+        "calendari": {"icloud_utente": "", "icloud_password": "", "link": ""},   # password per le app di Apple, link iCal privato di Google
+        "meteo": ["Rossano", "Roma"]}
 PERMESSI = {"server": "Accendere e spegnere VM e container", "luci": "Comandare le luci", "altri": "Comandare gli altri computer",
             "comandabile": "Farsi comandare dagli altri", "admin": "Aprire la configurazione dell'hub"}
 
@@ -148,7 +151,7 @@ class Hub(Casa):
                         self.ia_righe[id_] = v.pop("ia")
                     io_["stato"] = v
                     d["ultimo"] = int(time.time())
-                    d["fisso"] = {k: v.get(k, "") for k in ("so", "logo", "pannello")}   # si vedono anche da spento
+                    d["fisso"] = {k: v.get(k, "") for k in ("so", "logo", "pannello", "podcast")}   # si vedono anche da spento
                 elif m["t"] == "esito" and m["n"] in self.attese:
                     f = self.attese.pop(m["n"])
                     if not f.done():
@@ -255,6 +258,7 @@ class Hub(Casa):
                 for i, d in self.c["dispositivi"].items() if d["approvato"]]
         return {"s": {**self.s, "srv_nome": self.c["server"]["nome"]}, "guest": self.guest, "extra": self.extra, "luci": self.luci,
                 "ia": {**ia.riassunto([r for v in self.ia_righe.values() for r in v]), "lavori": self.lavori}, "amici": self.amici,
+                "eventi": getattr(self, "eventi", []), "meteo": self.c.get("meteo", BASE["meteo"]),
                 "dispositivi": sorted(disp, key=lambda d: d["ordine"])}
 
     async def diffondi(self):
@@ -283,6 +287,27 @@ class Hub(Casa):
         self.lavori = {"ok": 1, "corso": j.get("running", 0), "coda": j.get("queued", 0),
                        "fermi": sum(x.get("state") == "fermo" for x in g), "fatti": sum(x.get("state") == "fatto" for x in g),
                        "ultimi": [{"titolo": str(x.get("title", ""))[:80], "stato": x.get("state", ""), "modello": x.get("last_model", "")} for x in g[:6]]}
+
+    def leggi_calendari(self):
+        """iCloud (CalDAV) e Google (link iCal): gli eventi dei prossimi 14 giorni, per i deckd (che aggiungono quelli di KDE)."""
+        c = self.c.setdefault("calendari", dict(BASE["calendari"]))
+        locale = widget.datetime.now().astimezone().tzinfo
+        da = widget.datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
+        a = da + widget.timedelta(days=14)
+        ev, msg = [], []
+        if c.get("icloud_utente") and c.get("icloud_password"):
+            try:
+                for nome, ics in widget.caldav(c["icloud_utente"], c["icloud_password"], da=da, a=a):
+                    ev += widget.eventi_ics(ics, nome, da, a, locale)
+            except Exception as e:
+                msg.append("iCloud: Apple ID o password per le app non accettati" if getattr(e, "code", 0) in (401, 403)
+                           else f"iCloud non risponde ({getattr(e, 'code', e.__class__.__name__)})")
+        if c.get("link"):
+            try:
+                ev += widget.eventi_ics(widget.Calendario().leggi(c["link"]), "Google", da, a, locale)
+            except Exception as e:
+                msg.append(f"Google: {e.__class__.__name__}")
+        self.eventi, self.cal_msg = widget.eventi_json(ev), " · ".join(msg)
 
     def leggi_amici(self):
         """Gli amici in gioco dell'account Steam dei computer collegati."""
@@ -455,6 +480,11 @@ class Hub(Casa):
         return web.json_response({**f, "dispositivi": sorted(disp, key=lambda d: d.get("ordine", 0)), "permessi": PERMESSI,
                                   "homebridge": {"url": hb["url"], "utente": hb["utente"], "ha_password": bool(hb["password"])},
                                   "steam": {"ha_chiave": bool(self.c["steam"]["chiave"]), "msg": self.amici_msg},
+                                  "calendari": {"icloud_utente": self.c.get("calendari", {}).get("icloud_utente", ""),
+                                                "ha_password": bool(self.c.get("calendari", {}).get("icloud_password")),
+                                                "ha_link": bool(self.c.get("calendari", {}).get("link")),
+                                                "msg": getattr(self, "cal_msg", ""), "n": len(getattr(self, "eventi", []))},
+                                  "meteo": self.c.get("meteo", BASE["meteo"]),
                                   "wifi": [w["ssid"] for w in self.c["wifi"]], "ha_password": bool(self.c["password"]),
                                   "sfondo": self.c.get("box", {}).get("sfondo", ""),
                                   "chiave_ssh": (DATI / "id_casa_hub.pub").read_text().strip(), "versione": self.pacchetto()[1],
@@ -507,6 +537,25 @@ class Hub(Casa):
             self.c["steam"]["chiave"] = k
             await asyncio.to_thread(self.leggi_amici)
             e = self.amici_msg or None
+        elif cosa == "calendari":    # campi vuoti: resta quello salvato; "togli" li cancella
+            c = self.c.setdefault("calendari", dict(BASE["calendari"]))
+            if d.get("azione") == "togli":
+                c.update(icloud_utente="", icloud_password="", link="")
+            else:
+                c["icloud_utente"] = testo("utente") or c.get("icloud_utente", "")
+                if testo("password"):
+                    c["icloud_password"] = testo("password")
+                if testo("link", 400):
+                    if not testo("link", 400).startswith(("https://", "webcal://")):
+                        return web.json_response({"e": "Il link deve cominciare con https:// o webcal://"}, status=400)
+                    c["link"] = testo("link", 400)
+            await asyncio.to_thread(self.leggi_calendari)
+            e = self.cal_msg or None
+        elif cosa == "meteo":
+            l = [x.strip()[:40] for x in testo("luoghi", 300).split(",") if x.strip()][:6]
+            if not l:
+                return web.json_response({"e": "Scrivi almeno un luogo"}, status=400)
+            self.c["meteo"] = l
         elif cosa == "sfondo":     # lo sfondo del box a schermo fermo: la pagina lo manda gia' ridotto a 1024x600
             p = DATI / "sfondo.jpg"
             if d.get("azione") == "togli":
@@ -554,7 +603,7 @@ class Hub(Casa):
         srv = await asyncio.start_server(self.computer, "0.0.0.0", 8771, ssl=self.tls, limit=col.LIMITE)
         log("casa-hub in ascolto, versione", self.pacchetto()[1])
         await asyncio.gather(srv.serve_forever(), self.diffondi(), self.ogni(self.server, 10), self.ogni(self.luci_raccogli, 5),
-                             self.ogni(self.leggi_lavori, 20), self.ogni(self.leggi_amici, 60))
+                             self.ogni(self.leggi_lavori, 20), self.ogni(self.leggi_amici, 60), self.ogni(self.leggi_calendari, 300))
 
 
 if __name__ == "__main__":

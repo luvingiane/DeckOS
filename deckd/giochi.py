@@ -23,6 +23,13 @@ def cartella_steam():
     return p if p.exists() else None
 
 
+def steam_id():
+    """SteamID64 dell'account usato per ultimo su questo PC (Linux e Windows), o ""."""
+    base = cartella_steam()
+    f = max(base.glob("userdata/[1-9]*/config/localconfig.vdf"), key=lambda p: p.stat().st_mtime, default=None) if base else None
+    return str(int(f.parts[-3]) + 76561197960265728) if f else ""
+
+
 def _tempi(base):
     """{appid: (minuti, ultima volta)} da localconfig.vdf di ogni utente."""
     t = {}

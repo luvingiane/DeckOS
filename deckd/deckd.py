@@ -286,11 +286,12 @@ class Deck(Casa):
             # per il tempo di riproduzione altrove: posizione, durata e quando e' stata letta
             audio.update(pos=self.s.get("pos", -1), durata=self.s.get("durata", 0), letto=time.time(), comandi=self.s.get("comandi", 1))
         v = {**self.macchina.stato(), "schermo": SCHERMO, "audio": audio,
-             "limiti": self.limiti.dati, "steam_id": funzioni.steam_id() if SCHERMO else ""}
+             "limiti": self.limiti.dati, "steam_id": giochi.steam_id() if SCHERMO or WIN else ""}
         if time.monotonic() - self.ia_mandata > 60 or not self.ia_mandata:
             self.registri.aggiorna()
             v["ia"] = self.registri.righe()
         v["pannello"] = self.indirizzi_propri()
+        v["podcast"] = self.podcast.iscrizioni() if podcast.DB.exists() else ""   # per il deckd di Windows, che non ha GNOME Podcasts
         if self.hub.stato == "collegato":
             self.hub.ciclo.call_soon_threadsafe(self.hub.manda, v)
             if time.monotonic() - getattr(self, "box_allineato", -1e9) > 30:
@@ -917,10 +918,12 @@ class Deck(Casa):
     # ---------------------------------------------------------------- widget di Casa (deckd/widget.py)
     def widget_aggiorna(self):
         """Ogni 5 minuti il calendario, ogni 15 il meteo."""
-        if time.time() - getattr(self, "meteo_t", 0) > 880:
-            self.meteo.aggiorna(self.c["meteo"])
+        hub = self.casa_hub() or {}           # l'hub: i luoghi scelti nella sua pagina, e iCloud e Google gia' letti
+        if time.time() - getattr(self, "meteo_t", 0) > 880 or hub.get("meteo", self.c["meteo"]) != getattr(self, "meteo_luoghi", None):
+            self.meteo_luoghi = hub.get("meteo", self.c["meteo"])
+            self.meteo.aggiorna(self.meteo_luoghi)
             self.meteo_t = time.time()
-        self.calendario.aggiorna(widget.fonti_kde() + [(x["nome"], x["url"]) for x in self.c["calendari"]])
+        self.calendario.aggiorna(widget.fonti_kde() + [(x["nome"], x["url"]) for x in self.c["calendari"]], hub.get("eventi", []))
 
     def logo_gioco(self, percorso, lato, pre):
         """Il logo di Steam del gioco (la scritta del titolo), gia' alla misura in cui il box lo mostra (lato: larghezza e
@@ -1096,6 +1099,9 @@ class Deck(Casa):
 
     def finestra_podcast(self, chiave, resto):
         """podcast: le iscrizioni (e cosa si sta ascoltando, e le puntate iniziate); pod:<id>: le puntate di un podcast."""
+        if not podcast.DB.exists():              # Windows: le iscrizioni pubblicate dal deckd di Linux, conservate dall'hub
+            self.podcast.esterne = next((x["stato"]["podcast"] for x in (self.casa_hub() or {}).get("dispositivi", [])
+                                         if isinstance(x.get("stato", {}).get("podcast"), list)), [])
         show = self.podcast.iscrizioni()
         durata = lambda s: f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{s // 60} min"
         if chiave == "podcast:":
@@ -1133,7 +1139,7 @@ class Deck(Casa):
         self.ob_cache = c
         if appid in c and time.time() - c[appid][0] < 600:
             return c[appid][1]
-        sid = funzioni.steam_id() if SCHERMO else ""
+        sid = giochi.steam_id() if SCHERMO or WIN else ""
         if not sid or not self.casa_hub():
             return []
         try:
