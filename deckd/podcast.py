@@ -289,14 +289,16 @@ class Podcast:
             self._write()
         return {"bus": "podcast", "name": "Podcast", "plays": int(not pause), "title": p["title"], "artist": p["show"], "album": "",
                 "art": p["image"], "url": "", "duration": int((dur or p["duration"] or 0) * 1000), "pos": int((pos or 0) * 1000),
-                "mixed": -1, "repeat": -1, "forward": 1, "back": 1, "commands": 1}
+                "mixed": -1, "repeat": -1, "forward": 1, "back": 1, "seek": 1, "commands": 1}
 
-    def command(self, c):
-        """play_pause; previous and next: 15 s back and 30 forward, like podcast apps."""
+    def command(self, c, val=""):
+        """play_pause; previous and next: 15 s back and 30 forward, like podcast apps; seek: to val milliseconds."""
         if c == "play_pause":
             self._ipc("cycle", "pause")
         elif c in ("previous", "precedente"):           # precedente/successivo: boxes older than 2.1
             self._ipc("seek", -15)
+        elif c == "seek":             # every player here (mpv, win.Player, BoxStream) seeks relative
+            self._ipc("seek", int(val) / 1000 - float(self._ipc("get_property", "time-pos") or 0))
         elif c in ("next", "successivo"):
             self._ipc("seek", 30)
         self.save_point()

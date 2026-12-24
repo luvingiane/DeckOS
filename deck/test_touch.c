@@ -34,7 +34,7 @@ static int ha_action(lv_obj_t *o)
 	if (lv_obj_check_type(o, &lv_slider_class)) return 1;
 	for (uint32_t i = 0; i < lv_obj_get_event_count(o); i++) {
 		uint32_t f = lv_obj_get_event_dsc(o, i)->filter;
-		if (f == LV_EVENT_CLICKED || f == LV_EVENT_SHORT_CLICKED) return 1;
+		if (f == LV_EVENT_CLICKED || f == LV_EVENT_SHORT_CLICKED || f == LV_EVENT_PRESSING) return 1;   /* PRESSING: the progress bar */
 	}
 	return 0;
 }
@@ -89,6 +89,31 @@ int main(int argc, char **argv)
 		advance(400);
 		visit(lv_screen_active(), lv_screen_active(), ui_name_page(i));
 	}
+	/* the progress bar of a player that can seek: dragging to the middle sends the middle of the track */
+	state_t keep = S;
+	snprintf(S.title, sizeof S.title, "Test"); S.seek = 1; S.duration = 200000; S.pos = 0; S.in_playback = 0; S.connected = 1;
+	ui_show_page(1);
+	ui_update(&S);
+	advance(400);
+	lv_obj_t *bar = NULL;
+	for (int y = 300; y < 590 && !bar; y += 2) {
+		finger = (lv_point_t){ 300, y };
+		lv_obj_t *r = lv_indev_search_obj(lv_screen_active(), &finger);
+		for (uint32_t i = 0; r && i < lv_obj_get_event_count(r); i++) if (lv_obj_get_event_dsc(r, i)->filter == LV_EVENT_PRESSING) bar = r;
+	}
+	expected(bar != NULL, "Audio has a progress bar to drag when the player can seek");
+	if (bar) {
+		lv_area_t a;
+		lv_obj_get_coords(bar, &a);
+		finger = (lv_point_t){ a.x1 + 4, (a.y1 + a.y2) / 2 };
+		down = 1; advance(40);
+		for (int i = 0; i < 20; i++) { finger.x = a.x1 + 4 + (lv_area_get_width(&a) / 2 - 4) * (i + 1) / 20; advance(16); }
+		down = 0; advance(100);
+		int ms = -1;
+		sscanf(last, "media seek %d", &ms);
+		expected(ms > 95000 && ms < 105000, "dragging the bar to the middle sends seek to the middle of the track");
+	}
+	S = keep; ui_show_page(0); ui_update(&S); advance(400);
 	/* management window: every active button must respond, the content must not close it */
 	char win[300];
 	snprintf(win, sizeof win, "%s.win", argv[1]);

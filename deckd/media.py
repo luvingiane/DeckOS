@@ -100,6 +100,7 @@ class Players:
                 "repeat": -1 if p.get("LoopStatus") is None or (n, "repeat") in self.senza
                 else ("None", "Playlist", "Track").index(p["LoopStatus"]) if p["LoopStatus"] in ROUND else 0,
                 "forward": int(bool(p.get("CanGoNext"))), "back": int(bool(p.get("CanGoPrevious"))),
+                "seek": int(bool(p.get("CanSeek")) and bool(m.get("mpris:length"))), "track": str(m.get("mpris:trackid") or ""),
                 "commands": 1})   # shairport 5.6 also drives AirPlay 2 via MPRIS, with RemoteControl.Available false
         # the same video shows up twice (Firefox and Plasma's integration): better whoever carries the image
         found.sort(key=lambda t: (-t["plays"], not t["art"], t["bus"] != self.chosen))
@@ -115,6 +116,24 @@ class Players:
         self.chosen = a["bus"]
         a["pos"] = self.position(a, time.monotonic())
         return a
+
+    def seek(self, ms):
+        """SetPosition when the track has an id, otherwise a relative Seek (MPRIS wants microseconds)."""
+        a = next((x for x in self.listing() if x["bus"] == self.chosen), None)
+        if not a or not a["seek"]:
+            return "The source does not allow it"
+        ms = max(0, min(ms, a["duration"]))
+        try:
+            if a["track"] and not a["track"].endswith("NoTrack"):
+                self.call(self.chosen, OGG, PLAYER, "SetPosition", GLib.Variant("(ox)", (a["track"], ms * 1000)), ms=3000)
+            else:
+                self.call(self.chosen, OGG, PLAYER, "Seek", GLib.Variant("(x)", ((ms - max(a["pos"], 0)) * 1000,)), ms=3000)
+        except GLib.Error as e:
+            return "The player is not responding" if "Timeout" in e.message else "The player refused the command"
+        o = self.clock.get(self.chosen)
+        if o:                                   # the box shows the new time at once, not after the next reading
+            o["ms"], o["t"] = float(ms), time.monotonic()
+        return None
 
     def position(self, a, now):
         """Milliseconds. Shairport often leaves Position at zero: then we count from when the track changed;
@@ -135,10 +154,12 @@ class Players:
             return -1
         return min(int(o["ms"]), a["duration"])
 
-    def command(self, what):
-        """Runs on the chosen player. Returns an error text, or None."""
+    def command(self, what, val=""):
+        """Runs on the chosen player. Returns an error text, or None. seek: val = the new position in milliseconds."""
         if not self.chosen:
             return "Nothing playing"
+        if what == "seek":
+            return self.seek(int(val))
         method = {"play_pause": "PlayPause", "previous": "Previous", "next": "Next", "precedente": "Previous", "successivo": "Next"}.get(what)
         try:
             if method:

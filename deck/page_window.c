@@ -618,7 +618,7 @@ void ui_window_open(const char *k, const char *title)
 	win_page = come_page;
 	if (come_page) {           /* a real page, with the back button: inside, the same parts as the window */
 		detail_root = !strcmp(k, "games:") || !strcmp(k, "podcast:");
-		if (detail_root) detail_since = k[1] == 'i' ? P_GAMES : P_PODCAST;   /* from the detail, back returns to the library */
+		if (detail_root) detail_since = !strcmp(k, "games:") ? P_GAMES : P_PODCAST;   /* from the detail, back returns to the library */
 		else if (page != P_DETAIL) detail_since = page;
 		snprintf(detail_title, sizeof detail_title, "%s", title);
 		win_box = base(content[P_DETAIL]);

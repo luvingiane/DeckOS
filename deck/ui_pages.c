@@ -619,7 +619,7 @@ static void background_page(void)
 	set_background(page_music() || !fixed[0] ? (S.connected ? S.background : "") : fixed);
 }
 
-static const char *GLASS_ID[3] = { "ovunque", "dock", "no" };
+static const char *GLASS_ID[3] = { "everywhere", "dock", "no" };
 static const char *GLASS_TXT[3] = { "Ovunque", "Dock only", "Off" };
 static lv_obj_t *op_glass[3];
 static void su_glass(lv_event_t *e) { deck_command("glass_mode", "", GLASS_ID[(int)(intptr_t)lv_event_get_user_data(e)]); }

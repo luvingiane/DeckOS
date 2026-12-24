@@ -229,6 +229,7 @@ static void row_received(char *r)
 		else if (!strcmp(k, "pause_s")) N->pause_s = atoi(v);
 		else if (!strcmp(k, "airplay_s")) N->airplay_s = atoi(v);
 		else if (!strcmp(k, "commands")) N->commands = atoi(v);
+		else if (!strcmp(k, "seek")) N->seek = atoi(v);
 		else if (!strcmp(k, "background_fixed")) copy(N->background_fixed, sizeof N->background_fixed, v);
 		else if (!strcmp(k, "glass_fixed")) copy(N->glass_fixed, sizeof N->glass_fixed, v);
 		else if (!strcmp(k, "glass_mode")) copy(N->glass_mode, sizeof N->glass_mode, v);

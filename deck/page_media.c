@@ -23,6 +23,7 @@ typedef struct {
 	lv_obj_t *source, *ttl, *artist, *past, *remaining, *now, *data;
 	lv_obj_t *commands, *mixed, *via_pip, *prev, *play, *succ, *repeat;
 	lv_obj_t *vol, *vol_l, *mute, *output, *output_l, *bar_vol;
+	lv_obj_t *seekbar;          /* over the progress line: drag to jump (only where the player allows it) */
 } hero_t;
 static hero_t EC, EA;
 static float spectrum[BARS];        /* 0..1, chases meta[] at every frame */
@@ -55,14 +56,17 @@ static void pos_pair(int j, int *x, int *y, int *w, int *h)
 static int win_open(void);        /* page_window.c */
 static int in_delay(lv_obj_t *s) { return lv_obj_has_state(s, LV_STATE_PRESSED); }
 
+static int seek_drag = -1;            /* while the finger drags the progress bar: the position it points at */
 static int position(void)
 {
+	if (seek_drag >= 0 && S.duration) return seek_drag;
 	if (!S.connected || !S.title[0] || S.pos < 0 || !S.duration) return -1;
 	int p = S.pos + (S.in_playback ? (int)lv_tick_elaps(pos_tick) : 0);
 	return p > S.duration ? S.duration : p;
 }
 
 static void su_zone_hero(lv_event_t *e);    /* further down: Audio, or the game panel */
+static void su_seek(lv_event_t *e);         /* further down: dragging the progress bar */
 /* ---- controls */
 static void su_media(lv_event_t *e)
 {
@@ -288,6 +292,31 @@ static void advance_time(lv_timer_t *t)
 	said = p / 1000;
 }
 
+/* ---- dragging the progress bar: the time follows the finger, the jump is sent on release */
+static void su_seek(lv_event_t *e)
+{
+	hero_t *E = lv_event_get_user_data(e);
+	lv_event_code_t code = lv_event_get_code(e);
+	if (code == LV_EVENT_PRESS_LOST) { seek_drag = -1; row_vis(E, 0, LINE); return; }
+	lv_point_t pt;
+	lv_indev_get_point(lv_indev_active(), &pt);
+	lv_area_t c;
+	lv_obj_get_coords(E->seekbar, &c);
+	int x = LV_CLAMP(0, pt.x - c.x1, lv_area_get_width(&c));
+	int ms = (int)((int64_t)S.duration * x / LV_MAX(1, lv_area_get_width(&c)));
+	if (code == LV_EVENT_RELEASED) {
+		char v[16];
+		snprintf(v, sizeof v, "%d", ms);
+		deck_command("media", "seek", v);
+		S.pos = ms;                          /* the bar stays where the finger left it until deckd confirms */
+		pos_tick = lv_tick_get();
+		seek_drag = -1;
+	} else seek_drag = ms;
+	elapsed(E->past, ms, "");
+	elapsed(E->remaining, S.duration - ms, "-");
+	row_vis(E, 0, LINE);
+}
+
 /* ---- the art slides out on one side while the new one comes in from the other */
 static void anim_art(void *o, int32_t v)
 {
@@ -399,6 +428,13 @@ static void create_hero(hero_t *E, lv_obj_t *p, int h, int tall, int line, int r
 	lv_obj_set_size(E->vis, w, tall + LINE + 8);
 	lv_obj_set_pos(E->vis, MARGIN, line + LINE - (tall + LINE + 8));
 	lv_obj_add_event_cb(E->vis, draw_vis, LV_EVENT_DRAW_MAIN, E);
+	E->seekbar = base(E->pan);            /* a 44 px strip centred on the line: easy to hit, invisible */
+	lv_obj_set_size(E->seekbar, w, 44);
+	lv_obj_set_pos(E->seekbar, MARGIN, line - 22);
+	lv_obj_add_flag(E->seekbar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+	lv_obj_remove_flag(E->seekbar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+	for (int k = 0; k < 4; k++)
+		lv_obj_add_event_cb(E->seekbar, su_seek, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[k], E);
 
 	/* at the top: where it comes from, volume and output */
 	int su_right = home_g && !complete ? 1000 : right;    /* in the grid the bar runs over the tiles, it does not shrink */
@@ -739,6 +775,7 @@ static void update_hero(hero_t *E, int pc)
 	if (E == &EC) show(game_box, g);
 	show(E->commands, c_e && S.commands);   /* without remote control (AirPlay 2) the buttons would lie */
 	show(E->bar_vol, pc && S.desktop);      /* a Pi or a server has no volume to touch */
+	show(E->seekbar, c_e && S.seek && S.duration > 0 && S.pos >= 0);
 	show(E->output, S.n_outputs > 0);
 	if (c_e || g) {
 		if (g) text_fmt(E->source, S.game_friends[0] ? "Playing · also %s" : "Playing%s", S.game_friends);

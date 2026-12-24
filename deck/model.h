@@ -57,9 +57,10 @@ typedef struct {
 	int pause_s;                /* when paused, after how long Home goes back to the clock (0 = never) */
 	int airplay_s;              /* not playing, after how long the AirPlay session closes (0 = never) */
 	int commands;                /* the player accepts play/pause and skips (AirPlay 2 from the iPhone usually not) */
+	int seek;                    /* the player can jump to a position: the progress bar can be dragged */
 	char background_fixed[24];      /* the background chosen in the hub: on non-music pages and with no link */
 	char glass_fixed[24];       /* ... and its glass */
-	char glass_mode[8];         /* "everywhere", "dock" (dock only), "no" */
+	char glass_mode[12];        /* "everywhere", "dock" (dock only), "no" */
 	int background_si;              /* the background chosen in the hub, with the screen idle */
 	int desktop;                /* the connected deckd has a desktop (audio, apps); a Pi or a server does not */
 	char clock[8];           /* Home as a grid, idle: "center" or "bottom" */

@@ -108,7 +108,7 @@ CONFIG_BASE = {
     "home_layout": "row",
     "pause_s": 600,                  # after how long, when paused, Home goes back to the clock (0 = never)
     "airplay_s": 900,
-    "glass_mode": "ovunque",         # blurred glass: "everywhere", "dock" (dock only), "no"; airplay_s: after how long, not playing, this AirPlay session closes (0 = never)
+    "glass_mode": "everywhere",         # blurred glass: "everywhere", "dock" (dock only), "no"; airplay_s: after how long, not playing, this AirPlay session closes (0 = never)
     "dock_hidden": [],             # pages removed from the dock in Settings (lights, server, ...)
     "background_si": True,               # the background chosen in the hub, when nothing plays
     "clock": "center",            # Home as a grid, idle: time and date "center" or "bottom"; home_layout: tiles in a "row" under the player, or in a "2x3" / "2x4" grid beside it
@@ -310,7 +310,7 @@ class Deck(Home):
         elif audio["player"] == "AirPlay" and audio["title"]:
             audio["art"] = self.art_small()
             # for the playback time elsewhere: position, duration and when it was read
-            audio.update(pos=self.s.get("pos", -1), duration=self.s.get("duration", 0), read=time.time(), commands=self.s.get("commands", 1))
+            audio.update(pos=self.s.get("pos", -1), duration=self.s.get("duration", 0), read=time.time(), commands=self.s.get("commands", 1), seek=self.s.get("seek", 0))
         v = {**self.machine.state(), "screen": SCREEN, "audio": audio,
              "limits": self.limits.data, "steam_id": games.steam_id() if SCREEN else ""}
         if time.monotonic() - self.ai_sent > 60 or not self.ai_sent:
@@ -346,7 +346,8 @@ class Deck(Home):
         if act == "pc_fn":              # only what its card has just offered
             return self.function(id_) if self.offers.get(id_, ("",))[0] == "pc" else "Reopen the window and try again"
         if act == "media" and not isinstance(self.players, NoDesktop):
-            e = self.podcast.command(id_) if self.s.get("player") == "Podcast" and self.podcast.active() else self.players.command(id_)   # always this machine's player: never bounced to a third computer
+            val = val if id_ == "seek" and str(val).isdigit() else ""
+            e = self.podcast.command(id_, val) if self.s.get("player") == "Podcast" and self.podcast.active() else self.players.command(id_, val)   # always this machine's player: never bounced to a third computer
             time.sleep(0.3)
             self.media()
             self.publish()                 # whoever asked sees the new state right away
@@ -485,7 +486,7 @@ class Deck(Home):
                     pos = min(au.get("duration", 0), pos + int((time.time() - au.get("read", time.time())) * 1000))
                 return d["id"], {"bus": "", "name": f"AirPlay on {d['name']}", "plays": int(bool(au.get("play"))), "title": au.get("title", ""),
                                  "artist": au.get("artist", ""), "album": "", "art": art, "url": "", "duration": au.get("duration", 0), "pos": pos,
-                                 "mixed": -1, "repeat": -1, "forward": 1, "back": 1, "commands": au.get("commands", 1)}
+                                 "mixed": -1, "repeat": -1, "forward": 1, "back": 1, "commands": au.get("commands", 1), "seek": au.get("seek", 0)}
         return None, None
 
     def players_home(self):
@@ -556,12 +557,12 @@ class Deck(Home):
             self.s.update(commands=a.get("commands", 1), play=a["plays"], title=a["title"], artist=a["artist"], album=a["album"],
                           player=a["name"] if self.remoto else self.name_player(a["name"]),
                           pos=a["pos"], duration=a["duration"], mixed=a["mixed"], repeat=a["repeat"],
-                          forward=a["forward"], back=a["back"],
+                          forward=a["forward"], back=a["back"], seek=a.get("seek", 0),
                           video=int(a["url"].startswith("http")))
         else:
             self.player = ""
             self.s.update(commands=1, play=0, title="", artist="", album="", player="", pos=-1, duration=0, mixed=-1, repeat=-1,
-                          forward=0, back=0, video=0)
+                          forward=0, back=0, seek=0, video=0)
         # if nothing plays but a game is on, the Home panel and the background belong to the game
         if SCREEN and time.monotonic() - self.game_read > 5:
             self.game, self.game_read = ((self.gta.game() if self.gta else None) or win.game_steam()) if WIN else functions.game_in_progress(), time.monotonic()
@@ -791,17 +792,19 @@ class Deck(Home):
             run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{max(0, min(100, int(val))) / 100:.2f}"])
         elif act == "mute":
             run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
-        elif act == "media" and id_ in ("play_pause", "previous", "next", "precedente", "successivo", "mixed", "repeat"):
+        elif act == "media" and id_ in ("play_pause", "previous", "next", "precedente", "successivo", "mixed", "repeat", "seek"):
+            if id_ == "seek" and not str(val).isdigit():
+                return "Bad position"
             if self.remoto:   # the session is on another computer: it takes care of it, through the hub
-                e = self.hub.ask(t="cmd", a=self.remoto, act="media", id=id_, val="").get("e")
+                e = self.hub.ask(t="cmd", a=self.remoto, act="media", id=id_, val=val if id_ == "seek" else "").get("e")
                 if not e:   # commanded from here: it stays in the panel even when paused
                     self.player_chosen, self.chosen_plays = f"pc:{self.remoto}", time.monotonic()
                 if not e and id_ == "play_pause":   # until its state comes back from the hub
                     self.remoto_expected = (self.remoto, int(not self.s.get("play")), time.monotonic() + 8)
                 return e
             if self.s.get("player") == "Podcast" and self.podcast.active():
-                return self.podcast.command(id_)
-            return self.players.command(id_)
+                return self.podcast.command(id_, val)
+            return self.players.command(id_, val)
         elif act == "podcast_play":
             self.podcast.box_port = self.podcast_port()
             self.podcast.plays(id_)
@@ -837,7 +840,7 @@ class Deck(Home):
             elif act == "background_si" and val in ("0", "1"):
                 self.c["background_si"] = val == "1"
                 self.art_url = None
-            elif act == "glass_mode" and val in ("ovunque", "dock", "no"):
+            elif act == "glass_mode" and val in ("everywhere", "ovunque", "dock", "no"):
                 self.c["glass_mode"] = val
             elif act == "airplay_s" and val in ("300", "900", "1800", "0"):
                 self.c["airplay_s"] = int(val)
@@ -1539,7 +1542,7 @@ class Deck(Home):
                  box_audio=self.podcast.box_port if self.on_box() and not self.podcast.proc.paused else self.speaker.port if self.speaker and self.speaker.live() else 0,
                  box_volume=100 if self.speaker and self.speaker.live() else self.c.get("box_volume", 70),     # the Deck speaker output: the PC's volume
                  output=active, art=self.art["art"], background=sf, glass=glass, background_fixed=(self.fixed or {}).get("background", ""),
-                 glass_fixed=(self.fixed or {}).get("glass", ""), home="|".join(self.c["home"][:HOME_MAX]), home_layout={"2x2": "2x4"}.get(self.c.get("home_layout"), self.c.get("home_layout", "row")), pause_s=self.c.get("pause_s", 600), airplay_s=self.c.get("airplay_s", 900), glass_mode=self.c.get("glass_mode", "ovunque"), background_si=int(bool(self.c.get("background_si", True))), desktop=int(SCREEN), clock=self.c.get("clock", "center"), dock_hidden=",".join(self.c.get("dock_hidden", [])), accent=f"{accent:06x}")
+                 glass_fixed=(self.fixed or {}).get("glass", ""), home="|".join(self.c["home"][:HOME_MAX]), home_layout={"2x2": "2x4"}.get(self.c.get("home_layout"), self.c.get("home_layout", "row")), pause_s=self.c.get("pause_s", 600), airplay_s=self.c.get("airplay_s", 900), glass_mode={"ovunque": "everywhere"}.get(self.c.get("glass_mode", "everywhere"), self.c.get("glass_mode", "everywhere")), background_si=int(bool(self.c.get("background_si", True))), desktop=int(SCREEN), clock=self.c.get("clock", "center"), dock_hidden=",".join(self.c.get("dock_hidden", [])), accent=f"{accent:06x}")
         v = self.voice.state
         v_rows = []
         if v["channel"]:

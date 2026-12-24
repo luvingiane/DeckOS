@@ -232,7 +232,11 @@ def background_home(data):
     im = im.crop((x0, y0, x0 + BACKGROUND_W, y0 + BACKGROUND_H))
     acc = accent(im)
     sf = np.asarray(im).astype(np.float32)
-    sf *= min(1.0, 90 / max(float(sf.mean()), 1.0))                                 # light images get darkened
+    # busy photos (a satellite view, foliage): fine detail fights the white text drawn straight on the background
+    # (section titles, subtitles, the date): blend in a blurred copy, then darken to an average a white text reads on
+    soft = np.asarray(im.filter(ImageFilter.GaussianBlur(6))).astype(np.float32)
+    sf = sf * 0.6 + soft * 0.4
+    sf *= min(1.0, 62 / max(float(sf.mean()), 1.0))                                 # light images get darkened
     sf *= np.interp(np.arange(BACKGROUND_H), [0, 40, 130], [0.45, 0.6, 1])[:, None, None]   # at the top: volume and source
     v = Image.fromarray(np.clip(sf, 0, 255).astype(np.uint8)).resize((256, 150), Image.BOX).filter(ImageFilter.GaussianBlur(5))
     v = np.asarray(v.resize((BACKGROUND_W, BACKGROUND_H), Image.BICUBIC)).astype(np.float32)

@@ -29,7 +29,7 @@ LV_FONT_DECLARE(i_22); LV_FONT_DECLARE(i_28); LV_FONT_DECLARE(i_40); LV_FONT_DEC
 #define C_LINE  0x2A3650
 #define C_TXT   0xF1F5F9
 #define C_TXT2  0xA3B0C4
-#define C_TXT3  0x64728A
+#define C_TXT3  0x8C99AE    /* tertiary text: also read straight on the background (section titles), so not too dim */
 #define C_OK    0x34D399
 #define C_KO    0xF87171
 #define C_AMBER 0xFBBF24

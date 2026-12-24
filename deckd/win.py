@@ -288,7 +288,8 @@ class Players:
                 "bus": bus, "name": _name_app(aumid), "plays": int(state == "Playing"), "title": title, "artist": props.artist or "",
                 "album": props.album_title or "", "art": art, "url": "", "duration": max(0, duration), "pos": pos,
                 "mixed": -1 if pb.is_shuffle_active is None else int(bool(pb.is_shuffle_active)), "repeat": repeat,
-                "forward": int(bool(c.is_next_enabled)), "back": int(bool(c.is_previous_enabled)), "commands": 1})
+                "forward": int(bool(c.is_next_enabled)), "back": int(bool(c.is_previous_enabled)),
+                "seek": int(bool(c.is_playback_position_enabled) and duration > 0), "commands": 1})
         found.sort(key=lambda t: (-t["plays"], t["bus"] != self.chosen))
         return found
 
@@ -301,7 +302,7 @@ class Players:
         self.chosen = a["bus"]
         return a
 
-    async def _command(self, what):
+    async def _command(self, what, val=""):
         mgr = await self._M.request_async()
         s = next((x for x in mgr.get_sessions() if x.source_app_user_model_id == self.chosen), None)
         if s is None:
@@ -312,6 +313,9 @@ class Players:
             ok = await s.try_skip_previous_async()
         elif what in ("next", "successivo"):
             ok = await s.try_skip_next_async()
+        elif what == "seek":        # SMTC counts in 100 ns ticks, from the timeline's start
+            tl = s.get_timeline_properties()
+            ok = await s.try_change_playback_position_async(int(tl.start_time.total_seconds() * 1e7) + int(val) * 10000)
         elif what == "mixed":
             ok = await s.try_change_shuffle_active_async(not s.get_playback_info().is_shuffle_active)
         elif what == "repeat":
@@ -321,11 +325,11 @@ class Players:
             return "Unknown action"
         return None if ok else "The source does not allow it"
 
-    def command(self, what):
+    def command(self, what, val=""):
         if not self.chosen:
             return "Nothing playing"
         try:
-            return self._run(self._command(what))
+            return self._run(self._command(what, val))
         except Exception:
             return "The player is not responding"
 
