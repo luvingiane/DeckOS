@@ -102,7 +102,8 @@ typedef struct {
 
 /* implemented by the platform (box or simulator) */
 void deck_command(const char *action, const char *id, const char *value);
-void ui_map_pos(int x, int y, int h);    /* GTA map: the player in the image (page_window.c) */
+void ui_map_pos(int x, int y, int h);
+void ui_home_swipe(int dir);    /* GTA map: the player in the image (page_window.c) */
 /* language (lang.c): T() translates an English text into the chosen language */
 const char *T(const char *s);
 void lang_set(const char *code);

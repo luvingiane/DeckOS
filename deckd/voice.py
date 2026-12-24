@@ -54,7 +54,11 @@ class Discord:
         self.w = w
         try:
             while row := await r.readline():
+                row = row.decode("utf-8", "replace")
                 try:
+                    if row.startswith('{"error"'):         # the plugin's own errors (index.ts update)
+                        print(time.strftime("%H:%M:%S"), "discord plugin:", row[:420].strip(), flush=True)
+                        continue
                     before = [x["name"] for x in self.state["incoming"]]
                     self.old = any(k in row for k in ('"canale"', '"persone"', '"arrivo"'))
                     self.state = self.read(row)

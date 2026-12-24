@@ -537,9 +537,31 @@ static void fill_tiles(int pc);
 /* ---- pages of tiles: in a row they scroll up, in the grid right to left. After the last full one there is an empty one */
 static int home_off;                    /* first slot shown */
 static lv_obj_t *home_points;
+/* the game and the call in the grid: two rows each (from 2x3 up), at the top of the first page only; the tiles they
+ * cover move on to the next pages, so a swipe reaches them. In the row layout they cover a pair, as before */
+static int home_bg, home_bv;            /* game block, call block present (arrange_home) */
+static int blk_rows(void) { return home_g >= 3 ? 2 : 1; }
+static int home_reserved(void) { return home_g ? LV_MIN(n_tile(), (home_bg + home_bv) * 2 * blk_rows()) : 0; }
+/* on-screen slot i -> tile index across all pages; -1 = under a block */
+static int slot_abs(int i)
+{
+	int k = home_reserved();
+	if (!home_off) return i < k ? -1 : i - k;
+	return home_off + i - k;
+}
+/* where the block goes: the game first, then the call */
+static void pos_pair(int j, int *x, int *y, int *w, int *h);
+static void pos_block(int voice, int *x, int *y, int *w, int *h)
+{
+	if (!home_g) { pos_pair(voice || !home_bv ? 1 : 0, x, y, w, h); return; }
+	int rb = blk_rows(), j = voice ? home_bg : 0, x2, y2, w2, h2;
+	pos_pair(j * rb, x, y, w, h);
+	pos_pair(j * rb + rb - 1, &x2, &y2, &w2, &h2);
+	*h = y2 + h2 - *y;
+}
 static int home_pages(void)
 {
-	int per = n_tile(), n = (S.n_home + per - 1) / per + (S.n_home % per == 0);
+	int per = n_tile(), all = S.n_home + home_reserved(), n = (all + per - 1) / per + (all % per == 0);
 	return LV_MAX(1, LV_MIN(n, MAX_HOME / per));
 }
 static void home_points_update(void)
@@ -577,6 +599,7 @@ static void su_home_finger(lv_event_t *e)
 	home_go(d > 0 ? 1 : -1);
 }
 int ui_home_page(void) { return home_off / n_tile(); }
+void ui_home_swipe(int dir) { home_go(dir); }          /* the simulator's tests */
 static void home_go(int dir)
 {
 	int p = home_off / n_tile() + dir;

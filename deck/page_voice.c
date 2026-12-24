@@ -41,10 +41,11 @@ static void fill_voice(void)
 	vo_box = NULL;
 	if (!S.voice) return;
 	int x, y, w, h;
-	pos_pair(1, &x, &y, &w, &h);
+	pos_block(1, &x, &y, &w, &h);
 	vo_box = card(home_p, w, h);
 	glass(vo_box, 0);
 	lv_obj_set_pos(vo_box, x, y);
+	if (home_g && home_off) lv_obj_add_flag(vo_box, LV_OBJ_FLAG_HIDDEN);     /* the grid's other pages: tiles only */
 	/* sizes from the tile: in a row it is wide, in the 2x2 grid narrow, in 2x3 also short */
 	int iw = w - 42, ih = h - 42;                   /* inside the border and the 20 margin */
 	int minimal = ih < 100;                          /* 2x4: channel, duration and buttons, nothing else */
@@ -145,14 +146,21 @@ static void arrange_home(int pc)
 	int g = pc && S.game[0] && (S.title[0] || S.in_playback);
 	static char signature[200];
 	char b[200];
-	snprintf(b, sizeof b, "%d%d%s|%s|%s%d", g, S.voice, S.game, S.game_friends, S.game_logo_p, S.game_logo_p[0] && deck_image(S.game_logo_p));
+	int first = home_off == 0;           /* the blocks live on the first page; on the others, tiles only */
+	snprintf(b, sizeof b, "%d%d%d%d%s|%s|%s%d", g, S.voice, first, home_g, S.game, S.game_friends, S.game_logo_p, S.game_logo_p[0] && deck_image(S.game_logo_p));
 	if (!changed(signature, sizeof signature, b)) { time_game(); return; }
-	for (int i = 0; i < n_tile(); i++) show(home_tile[i], i < 2 ? !(g && S.voice) : i < 4 ? !(g || S.voice) : 1);
+	int moved = home_bg != g || home_bv != (S.voice != 0);
+	home_bg = g;
+	home_bv = S.voice != 0;
+	if (home_g) for (int i = 0; i < n_tile(); i++) show(home_tile[i], !first || i >= home_reserved());
+	else for (int i = 0; i < n_tile(); i++) show(home_tile[i], i < 2 ? !(g && S.voice) : i < 4 ? !(g || S.voice) : 1);
+	if (moved) { fill_tiles(pc); fill_voice(); }  /* the tiles shift by the covered slots; the call moves under the game */
+	if (vo_box) show(vo_box, first || !home_g);
 	if (gi_box) lv_obj_delete(gi_box);
 	gi_box = gi_perf = NULL;
-	if (!g) return;
+	if (!g || (home_g && !first)) return;
 	int x, y, w, h;
-	pos_pair(S.voice ? 0 : 1, &x, &y, &w, &h);
+	pos_block(0, &x, &y, &w, &h);
 	gi_box = card(home_p, w, h);
 	glass(gi_box, 0);
 	lv_obj_set_pos(gi_box, x, y);

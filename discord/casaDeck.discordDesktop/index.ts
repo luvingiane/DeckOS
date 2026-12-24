@@ -66,6 +66,19 @@ function state() {
     };
 }
 
+/** What the plugin finds in Discord's stores, into deckd's log: when Discord changes them the panel goes silent. */
+let said = false;
+function diag(why: string) {
+    const f = (o: any, m: string) => typeof o?.[m];
+    try {
+        Native.send(JSON.stringify({
+            error: `${why}: user ${f(UserStore, "getCurrentUser")}/${!!(UserStore as any)?.getCurrentUser?.()} ` +
+                `voice ${f(SelectedChannelStore, "getVoiceChannelId")} calls ${f(CallStore, "getCalls")} ` +
+                `states ${f(VoiceStateStore, "getVoiceStatesForChannel")} media ${f(MediaEngineStore, "isSelfMute")}/${f(MediaEngineStore, "getOutputDevices")}`
+        }));
+    } catch (e) { Native.send(JSON.stringify({ error: `${why}: ${String(e)}` })); }
+}
+
 /** Groups close changes together: at most about ten sends a second. */
 function update() {
     if (!active || next) return;
@@ -74,7 +87,12 @@ function update() {
         try {
             const s = JSON.stringify(state());
             if (s !== last && s !== "null") { last = s; Native.send(s); }
-        } catch (e) { log.error("state", e); }
+            else if (s === "null" && !said) { said = true; diag("no state"); }
+        } catch (e) {
+            log.error("state", e);
+            // into deckd's log too: Discord does not write the renderer's errors anywhere
+            try { Native.send(JSON.stringify({ error: String((e as any)?.stack ?? e).slice(0, 400) })); } catch { }
+        }
     }, 90);
 }
 

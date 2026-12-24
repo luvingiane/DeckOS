@@ -110,7 +110,8 @@ static void fill_tiles(int pc)
 	for (int i = 0; i < n_tile(); i++) {
 		tile_t r;
 		char b[240];
-		const char *k = home_k(home_off + i);
+		int ab = slot_abs(i);
+		const char *k = ab < 0 ? "" : home_k(ab);
 		tile_read(k, pc, &r);
 		const lv_image_dsc_t *d = r.logo && r.logo[0] ? deck_image(r.logo) : NULL;
 		snprintf(b, sizeof b, "%s|%s|%s|%s|%x|%d", k, r.val, r.name, r.sub, (unsigned)r.col, d != NULL);
@@ -214,8 +215,8 @@ static void tile_choose(int i)
 
 static void su_tile(lv_event_t *e)
 {
-	int i = home_off + (int)(intptr_t)lv_event_get_user_data(e), j;
-	if (home_moved) return;                     /* it was a scroll */
+	int i = slot_abs((int)(intptr_t)lv_event_get_user_data(e)), j;
+	if (home_moved || i < 0) return;            /* it was a scroll, or the tile is under the call or the game */
 	const char *k = home_k(i);
 	if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED || !k[0]) { if (S.connected) tile_choose(i); return; }
 	if ((j = tile_page(k)) >= 0) ui_show_page(TILE[j].pg);

@@ -166,6 +166,15 @@ int main(int argc, char **argv)
 	ui_update(&S);
 	snprintf(name, sizeof name, "%sx-call", pre);
 	save(name);
+	snprintf(S.game, sizeof S.game, "GTA VI"); S.game_since = time(NULL) - 3000;     /* the call and the game together */
+	ui_update(&S); advance(300);
+	snprintf(name, sizeof name, "%sx-call-game", pre);
+	save(name);
+	ui_home_swipe(1); advance(400);                    /* the next page: the tiles the blocks covered */
+	snprintf(name, sizeof name, "%sx-call-page2", pre);
+	save(name);
+	ui_home_swipe(-1); advance(400);
+	S.game[0] = 0; ui_update(&S);
 	snprintf(S.arr_id, sizeof S.arr_id, "123"); snprintf(S.arr_name, sizeof S.arr_name, "Àlice");
 	ui_update(&S);
 	snprintf(name, sizeof name, "%sx-in-incoming", pre);
