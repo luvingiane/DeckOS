@@ -1,7 +1,7 @@
 """Podcast per il box: le iscrizioni di GNOME Podcasts (lette, mai scritte), le puntate dai feed RSS, la riproduzione con
 mpv come utente (esce dall'uscita audio scelta, AirPlay compreso) e il punto di ascolto, per riprendere.
-Linux e Windows (serve mpv nel PATH; su Windows il socket e' una pipe e le iscrizioni arrivano dall'hub, che le
-conserva da quando le ha pubblicate il deckd di Linux). Su Windows non ancora provato."""
+Su Windows suona il lettore di sistema (win.Riproduttore) e le iscrizioni arrivano dall'hub, che le conserva da quando
+le ha pubblicate il deckd di Linux."""
 import email.utils
 import hashlib
 import shutil
@@ -43,7 +43,7 @@ class Podcast:
         self.feed = {}        # show id -> (quando, [puntate])
         self.mappa = {}       # chiave della puntata -> puntata
         self.proc, self.ora = None, None
-        self.sock = r"\\.\pipe\casa-podcast" if sys.platform == "win32" else str(Path(file_punti).with_suffix(".sock"))
+        self.sock = str(Path(file_punti).with_suffix(".sock"))
         self.esterne = []     # Windows: le iscrizioni arrivano dall'hub
         self.blocco = threading.Lock()
         try:
@@ -108,13 +108,8 @@ class Podcast:
 
     # ------------------------------------------------------------ riproduzione
     def _ipc(self, *cmd):
-        if sys.platform == "win32":          # mpv su Windows: una pipe con nome, si legge come un file
-            with open(self.sock, "r+b", buffering=0) as f:
-                f.write(json.dumps({"command": list(cmd)}).encode() + b"\n")
-                while True:
-                    m = json.loads(f.readline() or b"{}")
-                    if "error" in m or not m:
-                        return m.get("data")
+        if sys.platform == "win32":          # niente mpv: il lettore di Windows (win.Riproduttore)
+            return self.proc.ipc(*cmd)
         s = socket.socket(socket.AF_UNIX)
         s.settimeout(1)
         try:
@@ -135,9 +130,13 @@ class Podcast:
         if not p:
             raise ValueError("puntata non trovata")
         self.ferma()
+        da = int(self.punti.get(p["url"], 0))
+        if sys.platform == "win32":
+            import win
+            self.proc, self.ora, self.in_pausa = win.Riproduttore(p["url"], da), p, False
+            return
         if not shutil.which("mpv"):
             raise OSError("Serve mpv")
-        da = int(self.punti.get(p["url"], 0))
         self.proc = subprocess.Popen(["mpv", "--no-video", "--no-terminal", "--idle=no", f"--input-ipc-server={self.sock}",
                                       f"--start={da}", f"--force-media-title={p['titolo']}", p["url"]],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

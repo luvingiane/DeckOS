@@ -150,6 +150,10 @@ def servizi():
     return sorted(r, key=lambda x: (x[1] != "failed", x[1] != "active", x[0]))
 
 
+def servizi_rotti():
+    return [x.split()[0] for x in _comando(["systemctl", "--failed", "--no-legend", "--plain"])[1].splitlines() if x.strip()]
+
+
 def batteria():
     """(carica %, stato in italiano) del portatile, o None. Mouse e tastiere (scope Device) non contano."""
     for d in Path("/sys/class/power_supply").glob("*"):
@@ -279,7 +283,7 @@ class Macchina:
             r.append(("DV", "pc_fn", voce("finisci", p["pid"], p["inizio"]), f"{p['mostra']} · {round(p['cpu'])}% · {quanto(p['mem'])}", -1, int(si), "",
                       f"Chiudere {p['mostra']}?", "I dati non salvati verranno persi."))
         r += [("DT", "Servizi")]
-        rotti = [x.split()[0] for x in _comando(["systemctl", "--failed", "--no-legend", "--plain"])[1].splitlines() if x.strip()]
+        rotti = servizi_rotti()
         r.append(("DR", "Servizi di sistema", "In errore: " + ", ".join(x.rsplit(".", 1)[0] for x in rotti) if rotti else "Nessun errore"))
         r.append(("DS", "Servizi dell'utente"))
         for n, a, sub, tipo in servizi()[:40]:

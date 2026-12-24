@@ -332,7 +332,7 @@ class Calendario:
 # ------------------------------------------------------------------------------------------------ messaggi
 class Messaggi:
     """Ascolta il bus di sessione con dbus-monitor (come utente): i Notify delle app di messaggi e i contatori
-    com.canonical.Unity.LauncherEntry. Solo Linux; su Windows servira' UserNotificationListener."""
+    com.canonical.Unity.LauncherEntry. Su Windows le notifiche le legge win.ascolta_messaggi."""
 
     def __init__(self, app, file=None):
         self.app = app        # {"telegram": {"nome": "Telegram", "cerca": ["telegram"]}, ...}
@@ -347,6 +347,9 @@ class Messaggi:
         self.blocco = threading.Lock()
         if sys.platform.startswith("linux"):
             threading.Thread(target=self.ascolta, daemon=True).start()
+        elif sys.platform == "win32":
+            import win
+            threading.Thread(target=win.ascolta_messaggi, args=(self,), daemon=True).start()
 
     def quale(self, nome):
         n = nome.lower()
@@ -379,12 +382,7 @@ class Messaggi:
         if "member=Notify" in testa and len(stringhe) >= 4:
             k = self.quale(stringhe[0])
             if k and stringhe[2]:
-                with self.blocco:
-                    self.visti.add(k)
-                    l = self.ultimi.setdefault(k, [])
-                    l.insert(0, (time.time(), stringhe[2][:60], " ".join(stringhe[3].split())[:120]))
-                    del l[8:]
-                    self.salva()
+                self.arrivato(k, time.time(), stringhe[2], stringhe[3])
         elif "member=Update" in testa and stringhe:
             k = self.quale(stringhe[0])
             m = re.search(r'string "count"\s+variant\s+\w+ (\d+)', corpo)
@@ -396,6 +394,16 @@ class Messaggi:
                         self.non_letti[k] = int(m.group(1))
                     if vis and vis.group(1) == "false":
                         self.non_letti[k] = 0
+
+    def arrivato(self, k, quando, chi, testo):
+        m = (quando, chi[:60], " ".join(testo.split())[:120])
+        with self.blocco:
+            self.visti.add(k)
+            l = self.ultimi.setdefault(k, [])
+            if m not in l:                    # Windows rida' le notifiche ancora nel centro dopo un riavvio di deckd
+                l.insert(0, m)
+                del l[8:]
+                self.salva()
 
     def salva(self):
         if not self.file:

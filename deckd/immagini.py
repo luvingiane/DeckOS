@@ -44,7 +44,7 @@ def leggi_url(url, timeout=6):
             return base64.b64decode(url.split(",", 1)[1])
         if url.startswith("file://"):
             return Path(urllib.parse.unquote(url[7:])).read_bytes()
-        if url.startswith("/"):
+        if url.startswith("/") or Path(url).drive:      # percorso locale (anche C:\... su Windows)
             return Path(url).read_bytes()
         if url.startswith(("http://", "https://")):
             req = urllib.request.Request(url, headers={"User-Agent": "deckd"})
@@ -103,8 +103,8 @@ def accento(im):
 
 
 # Arch e Debian (fonts-noto-color-emoji, fonts-dejavu-core) li mettono in posti diversi
-EMOJI_FONT = ["/usr/share/fonts/noto/NotoColorEmoji.ttf", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"]
-SIMBOLI_FONT = ["/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+EMOJI_FONT = ["/usr/share/fonts/noto/NotoColorEmoji.ttf", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", "C:/Windows/Fonts/seguiemj.ttf"]
+SIMBOLI_FONT = ["/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/seguisym.ttf"]
 
 
 def emoji(c, lato):

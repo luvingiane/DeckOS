@@ -44,13 +44,16 @@ import pc
 # pannello del box compreso (computer, server, luci e IA arrivano dall'hub)
 WIN = sys.platform == "win32"
 if WIN:
-    import win          # il ramo Windows: media SMTC, volume WASAPI, psutil. Gira come utente, senza desktop Linux
+    import win          # il ramo Windows: media SMTC, audio WASAPI, app di Start, psutil. Gira come utente
+    import finestre
+    import finestre_win
+    import funzioni
     import voce         # Discord: il plugin CasaDeck si collega a una named pipe
     try:
         import gta      # il gioco (facoltativo): riquadro, prestazioni, secondo schermo
     except ImportError:
         gta = None
-    SCHERMO = False
+    SCHERMO = True
 else:
   try:
     import fel
@@ -83,6 +86,7 @@ CONF_DIR = win.casa() if WIN else Path.home() / ".config" / "carplay-deck"
 CONF = CONF_DIR / "config.json"
 DATI = CONF_DIR / "dati" if WIN else Path.home() / ".local" / "share" / "carplay-deck"
 PORTA = 8765
+PIPE = r"\\.\pipe\casa-deck-deckd"     # Windows: lo sportello del lanciatore (deckd.py hub)
 BOX_COMUNI = ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio", "airplay_s", "vetro_modo")
 CASA_BASE = ["luci", "server", "app", "schermi", "pc", "audio", "ia", "opzioni"]   # i riquadri di Casa, a pagine da 4, 6 (2x3) o 8 (2x4)
 CASA_MAX = 24   # impostazioni del box, non del PC: uguali su ogni deckd
@@ -207,17 +211,18 @@ class Deck(Casa):
         self.player = ""           # il lettore di qui come lo chiama MPRIS ("AirPlay", "Zen Browser"); nel box c'e' il nome lungo
         self.box_schermo = {}      # collegamento -> schermo acceso
         self.svegliare = set()     # per ogni box collegato: manda subito lo stato
-        if SCHERMO:
+        if WIN:
+            self.lettori, self.spettro = win.Lettori(lambda: 0 if self.pip_aperto() else self.c.get("pausa_s", 600)), win.Spettro()
+            self.finestre, self.volume_win = finestre_win.Finestre(self.novita, win.app_di_finestra), win.Volume()
+            self.voce = voce.Discord(self.novita)
+        elif SCHERMO:
             # con una finestra PiP aperta il player resta anche in pausa: se no rimarrebbe il video senza tasti
             self.lettori, self.spettro = media.Lettori(lambda: 0 if self.pip_aperto() else self.c.get("pausa_s", 600)), media.Spettro()
             self.finestre = finestre.Finestre(self.novita)
             self.voce = voce.Discord(self.novita)
         else:
             self.lettori = self.spettro = self.finestre = self.voce = SenzaDesktop()
-            if WIN:
-                self.lettori, self.volume_win = win.Lettori(lambda: self.c.get("pausa_s", 600)), win.Volume()
-                self.voce = voce.Discord(self.novita)
-            elif "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
+            if "media" in globals():   # senza desktop ma con le librerie: il ricevitore AirPlay sul bus di sistema
                 # di solito sul bus di sistema; se shairport gira come servizio dell'utente, su quello di sessione
                 for sistema in (True, False):
                     try:
@@ -267,7 +272,7 @@ class Deck(Casa):
     def avvisa(self, titolo, testo):
         """Notifica sul PC e avviso sul deck."""
         log("avviso:", titolo, "-", testo)
-        esegui(["notify-send", "-a", "casa-deck", titolo, testo], 5)
+        win.notifica(titolo, testo) if WIN else esegui(["notify-send", "-a", "casa-deck", titolo, testo], 5)
         for f in list(self.scritture):
             f(f"N\t{pulisci(titolo)} · {pulisci(testo)}\n".encode())
 
@@ -288,7 +293,7 @@ class Deck(Casa):
             # per il tempo di riproduzione altrove: posizione, durata e quando e' stata letta
             audio.update(pos=self.s.get("pos", -1), durata=self.s.get("durata", 0), letto=time.time(), comandi=self.s.get("comandi", 1))
         v = {**self.macchina.stato(), "schermo": SCHERMO, "audio": audio,
-             "limiti": self.limiti.dati, "steam_id": giochi.steam_id() if SCHERMO or WIN else ""}
+             "limiti": self.limiti.dati, "steam_id": giochi.steam_id() if SCHERMO else ""}
         if time.monotonic() - self.ia_mandata > 60 or not self.ia_mandata:
             self.registri.aggiorna()
             v["ia"] = self.registri.righe()
@@ -358,8 +363,11 @@ class Deck(Casa):
     def trova_rete(self):
         srv = self.c["server"]
         ip = srv["tailscale"] if self.c["modo_rete"] == "tailscale" else srv["lan"]
-        rc, out = esegui(["ip", "route", "get", ip], 3)
-        via = "Tailscale" if "tailscale" in out else "LAN" if rc == 0 else "Offline"
+        if WIN:
+            via = win.rotta(ip)
+        else:
+            rc, out = esegui(["ip", "route", "get", ip], 3)
+            via = "Tailscale" if "tailscale" in out else "LAN" if rc == 0 else "Offline"
         self.s["ts"] = self.tailscale()
         return ip, via
 
@@ -379,6 +387,7 @@ class Deck(Casa):
             v = self.volume_win.leggi()
             if v:
                 self.s["volume"], self.s["muto"] = v
+            self.uscite = self.volume_win.uscite(self.c["uscite_nascoste"], self.c["nomi_uscite"])
             return
         rc, out = esegui(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], 3)
         if rc == 0 and "Volume:" in out:
@@ -510,13 +519,14 @@ class Deck(Casa):
             self.s.update(comandi=a.get("comandi", 1), play=a["suona"], titolo=a["titolo"], artista=a["artista"], album=a["album"],
                           player=a["nome"] if self.remoto else self.nome_lettore(a["nome"]),
                           pos=a["pos"], durata=a["durata"], misto=a["misto"], ripeti=a["ripeti"],
-                          avanti=a["avanti"], indietro=a["indietro"], video=int(a["url"].startswith("http")))
+                          avanti=a["avanti"], indietro=a["indietro"],
+                          video=int(a["url"].startswith("http")))
         else:
             self.player = ""
             self.s.update(comandi=1, play=0, titolo="", artista="", album="", player="", pos=-1, durata=0, misto=-1, ripeti=-1,
                           avanti=0, indietro=0, video=0)
         # se non suona niente ma si gioca, il pannello di Casa e lo sfondo sono del gioco
-        if (SCHERMO or WIN) and time.monotonic() - self.gioco_letto > 5:
+        if SCHERMO and time.monotonic() - self.gioco_letto > 5:
             self.gioco, self.gioco_letto = ((self.gta.gioco() if self.gta else None) or win.gioco_steam()) if WIN else funzioni.gioco_in_corso(), time.monotonic()
             # il pannello del gioco: le misure e la riga di sintesi del riquadro (Linux e Windows)
             self.gioco_misure = prestazioni.misure(self.macchina, self.fps_gioco()) if self.gioco else None
@@ -576,7 +586,9 @@ class Deck(Casa):
             self.s["lum_monitor"] = self.monitori[0]["lum"]
 
     def app_fissate(self):
-        """Le app fissate nella dock di noctalia, o nella barra delle applicazioni di Plasma."""
+        """Le app fissate nella dock di noctalia, o nella barra delle applicazioni di Plasma o di Windows."""
+        if WIN:
+            return win.app_fissate()
         nomi = []
         try:
             d = json.loads((Path.home() / ".config/noctalia/settings.json").read_text())
@@ -603,9 +615,6 @@ class Deck(Casa):
         return app
 
     def app_stato(self):
-        if WIN:     # niente dock da leggere: l'app e' GTA VI, accesa se il gioco gira
-            self.app = [{"id": "gta", "nome": gta.NOME, "logo": "", "attiva": 2 if self.gta.processo() else 0}] if self.gta else []
-            return
         if not self.app_def or time.time() - getattr(self, "app_letto", 0) > 300:
             # le app scelte dal box (id dei .desktop); "auto": quelle fissate nella dock di noctalia o di Plasma
             defs = self.app_fissate() if self.c["app"] == "auto" else [x for x in map(self.app_da_id, self.c["app"]) if x]
@@ -630,21 +639,38 @@ class Deck(Casa):
             app.append({"id": a["id"], "nome": a["nome"], "logo": a["logo"], "attiva": 2 if w["attiva"] else 1, "fissa": 0})
         if any(w["pip"] for w in self.finestre.elenco) and video.cattura_presente():
             app.insert(0, {"id": "pip", "nome": "Video in PiP", "logo": self.logo_pip(), "attiva": 0})
+        if WIN and self.gta:
+            app.insert(0, {"id": "gta", "nome": gta.NOME, "logo": "", "attiva": 2 if self.gta.processo() else 0})
         self.app = app
 
     def app_da_id(self, x):
         """Un'app dal suo .desktop (id o voce di configurazione); in memoria: le finestre lo chiedono ogni 3 secondi."""
         if isinstance(x, dict):
             return x
+        if WIN:
+            return win.app_da_id(x)
         c = self.__dict__.setdefault("desktop_cache", {})
         if x not in c:
             p = immagini.trova_desktop(x) if immagini else None
             c[x] = immagini.leggi_desktop(p) if p else None
         return dict(c[x]) if c[x] else None
 
+    def app_nota(self, id_):
+        """Un'app dell'elenco del box, o una installata (quelle aperte ma non in elenco, quelle dei widget)."""
+        return next((x for x in self.app_def if x["id"] == id_), None) or self.app_da_id(id_)
+
     def app_logo(self, d):
         d.setdefault("logo", "")
-        if d.get("icona") and not d["logo"]:
+        if WIN and d.get("appid") and not d["logo"]:
+            png = win.app_icona(d)
+            if png:
+                try:
+                    k = "a" + immagini.chiave("", png)
+                    self.metti_img(k, immagini.logo(png, 56))
+                    d["logo"] = k
+                except Exception:
+                    pass
+        elif d.get("icona") and not d["logo"]:
             png = immagini.png_icona(d["icona"])
             if png:
                 try:
@@ -656,6 +682,8 @@ class Deck(Casa):
 
     def app_installate(self):
         """Le app con un .desktop da mostrare (non NoDisplay), per nome: per aggiungerle dal box."""
+        if WIN:
+            return win.app_installate()
         visti, out = set(), []
         for c in immagini.CARTELLE_DESKTOP if immagini else []:
             for p in sorted(c.glob("*.desktop")):
@@ -689,6 +717,8 @@ class Deck(Casa):
     # ---------------------------------------------------------------- comandi dal box
     def ambiente(self):
         env = dict(os.environ)
+        if WIN:
+            return env
         _, out = esegui(["systemctl", "--user", "show-environment"], 3)
         for riga in out.splitlines():
             if "=" in riga:
@@ -738,6 +768,8 @@ class Deck(Casa):
             self.podcast.ferma()
         elif az == "lettore" and any(x["k"] == id_ for x in self.lettori_casa()):
             self.lettore_scelto, self.scelto_suona = id_, time.monotonic()   # 20 s per farlo partire prima che decada
+        elif WIN and az == "uscita" and any(u["id"] == id_ for u in self.uscite):
+            self.volume_win.scegli(id_)
         elif az == "uscita" and any(u["id"] == id_ for u in self.uscite):
             esegui(["pactl", "set-default-sink", id_])
             _, out = esegui(["pactl", "list", "short", "sink-inputs"])
@@ -804,14 +836,16 @@ class Deck(Casa):
             self.c["casa"] = l
             salva_config(self.c)
             self.allinea_box(True)
-        elif az == "pip":
+        elif az == "pip" and not WIN:
             w = next((x for x in self.finestre.elenco if x["pip"]), None)
             if val == "chiudi":
                 return self.finestre.agisci(w["id"], "chiudi") if w else None
             b = self.finestre.del_video(self.s["titolo"])
             return None if w else self.finestre.apri_pip(b, video.programma("casa-pip"), self.ambiente()) if b else "La scheda del video non è aperta davanti"
-        elif WIN and self.gta and az == "gioco":
-            return self.gta.agisci("chiudi") if val == "chiudi" else None if self.gioco else self.gta.agisci("avvia")
+        elif WIN and self.gta and az == "gioco" and not self.gioco:
+            return self.gta.agisci("avvia") if val != "chiudi" else None
+        elif WIN and self.gta and az == "gioco" and val == "chiudi" and self.gioco["nome"] == gta.NOME:
+            return self.gta.agisci("chiudi")
         elif WIN and self.gta and az in ("app_avvia", "app_chiudi") and id_ == "gta":
             return self.gta.agisci("avvia" if az == "app_avvia" else "chiudi") if (az == "app_chiudi") == bool(self.gioco) else None
         elif az in ("app_togli", "app_metti"):     # l'elenco delle app lo sceglie il box
@@ -830,7 +864,7 @@ class Deck(Casa):
             return self.comando("gioco", id_, "chiudi")
         elif az == "gioco" and self.gioco:
             w = [x for x in self.finestre.elenco if x["classe"] == f"steam_app_{self.gioco['id']}" or x["titolo"].strip() == self.gioco["nome"]
-                 or funzioni.discende(x["pid"], self.gioco["pid"])]
+                 or (win if WIN else funzioni).discende(x["pid"], self.gioco["pid"])]
             if not w:
                 return "Il gioco non ha ancora una finestra"
             return self.finestre.agisci(w[0]["id"], "chiudi" if val == "chiudi" else "attiva")
@@ -853,14 +887,14 @@ class Deck(Casa):
         elif az == "app_avvia" and id_ == "pip":
             w = next((x for x in self.finestre.elenco if x["pip"]), None)
             if w and w["ridotta"]:
-                self.finestre.chiedi(w["id"], "w.minimized = false;")
+                self.finestre.agisci(w["id"], "mostra")
                 time.sleep(0.4)
                 self.novita()
             for f in list(self.scritture) if w else []:
                 f(b"WP\n")
             return None if w else "Il video in PiP è stato chiuso"
         elif az in ("app_avvia", "app_chiudi"):
-            a = next((x for x in self.app_def if x["id"] == id_), None)
+            a = self.app_nota(id_)
             if a:
                 if az == "app_avvia":
                     cmd = a.get("avvia") or ["gtk-launch", Path(a["desktop"]).name]
@@ -870,6 +904,8 @@ class Deck(Casa):
                     if w and not a.get("chiudi"):       # come la X della finestra: l'app puo' chiedere di salvare
                         for x in w:
                             self.finestre.agisci(x["id"], "chiudi")
+                    elif WIN:
+                        win.app_chiudi(a)
                     else:
                         esegui(a.get("chiudi") or ["pkill", "-TERM", "-x", a.get("processo", a["id"])[:15]])
 
@@ -949,15 +985,22 @@ class Deck(Casa):
             log("logo del gioco:", e)
             return ""
 
+    def app_messaggi(self, k):
+        """L'app di un widget di messaggi: su Linux il suo .desktop, su Windows il programma del menu Start che ha uno dei suoi nomi ("cerca")."""
+        c = self.c["messaggi"][k]
+        if WIN:
+            return next((dict(a) for a in win.app_installate() if any(x.lower() in a["nome"].lower() for x in c.get("cerca", []))), None)
+        p = immagini.trova_desktop(c.get("desktop", "")) if immagini else None
+        return immagini.leggi_desktop(p) if p else None
+
     def logo_wid(self, k):
         """Il logo vero dell'app di messaggi (dal suo .desktop), come le app della dock. "" se non c'e'."""
         if k in self.loghi_wid and self.loghi_wid[k] in self.img:
             return self.loghi_wid[k]
         self.loghi_wid[k] = ""
         try:
-            p = immagini.trova_desktop(self.c["messaggi"][k].get("desktop", ""))
-            d = immagini.leggi_desktop(p) if p else None
-            png = immagini.png_icona(d["icona"]) if d and d.get("icona") else None
+            d = self.app_messaggi(k)
+            png = win.app_icona(d) if WIN and d else immagini.png_icona(d["icona"]) if d and d.get("icona") else None
             if png:
                 self.loghi_wid[k] = "a" + immagini.chiave("", png)
                 self.metti_img(self.loghi_wid[k], immagini.logo(png, 40))
@@ -981,9 +1024,9 @@ class Deck(Casa):
         if resto in self.c["messaggi"]:
             r = self.messaggi.finestra(chiave, resto)
             r[0] = (*r[0], self.logo_wid(resto))
-            p = immagini.trova_desktop(self.c["messaggi"][resto].get("desktop", "")) if immagini else None
+            p = self.app_messaggi(resto)
             if p:
-                r.append(("DB", "app_avvia", p.stem, f"Apri {self.c['messaggi'][resto]['nome']}", self.logo_wid(resto) or "apps", self.c["messaggi"][resto].get("colore", "60a5fa"), 1, "", ""))
+                r.append(("DB", "app_avvia", p["id"], f"Apri {self.c['messaggi'][resto]['nome']}", self.logo_wid(resto) or "apps", self.c["messaggi"][resto].get("colore", "60a5fa"), 1, "", ""))
             return r
         return [("DE", "Widget non disponibile")]
 
@@ -1099,7 +1142,7 @@ class Deck(Casa):
             try:
                 from PIL import Image, ImageOps
                 import io
-                f = Path.home() / ".cache/casa-deck/img" / (k + ".png")      # sopravvive ai riavvii: niente da riscaricare
+                f = (DATI / "img" if WIN else Path.home() / ".cache/casa-deck/img") / (k + ".png")      # sopravvive ai riavvii: niente da riscaricare
                 if f.exists():
                     self.metti_img(k, Image.open(f).convert("RGBA"))
                     return k
@@ -1155,7 +1198,7 @@ class Deck(Casa):
         self.ob_cache = c
         if appid in c and time.time() - c[appid][0] < 600:
             return c[appid][1]
-        sid = giochi.steam_id() if SCHERMO or WIN else ""
+        sid = giochi.steam_id() if SCHERMO else ""
         if not sid or not self.casa_hub():
             return []
         try:
@@ -1265,11 +1308,9 @@ class Deck(Casa):
         return r or [("DN", "Discord non è collegato.")]
 
     def finestra_app(self, id_):
-        if WIN:
-            if id_ != "gta" or not self.gta:
-                raise ValueError(id_)
+        if id_ == "gta" and self.gta:
             return self.gta.righe(f"app:{id_}", lambda op, *d: self.offri("gta", op, *d), self.macchina)
-        a = next((x for x in self.app_def if x["id"] == id_), None)
+        a = self.app_nota(id_)
         if not a:
             raise ValueError(id_)
         w = self.finestre.di(a)
@@ -1304,12 +1345,12 @@ class Deck(Casa):
                 r.append(f("Altro schermo", "monitor", "schermo"))
             if len(w) > 1:
                 r.append(f("Chiudi solo questa", "close", "chiudi"))
-        if id_ == "steam" and (g := funzioni.giochi_steam()):
+        if id_ == "steam" and (g := self.giochi_recenti()):
             r += [("DS", "Giocati di recente")] + [voce(n, "sports_esports", "esegui", n, ("steam", f"steam://rungameid/{i}")) for n, i in g]
-        az = funzioni.azioni_desktop(a["desktop"]) if a.get("desktop") else []
+        az = win.azioni(a) if WIN else funzioni.azioni_desktop(a["desktop"]) if a.get("desktop") else []
         if az:
             r += [("DS", "Azioni")] + [voce(t, "open_in_new", "esegui", a["nome"], tuple(c)) for t, c in az]
-        fl = funzioni.flussi(a, {str(x["pid"]) for x in w})
+        fl = (self.volume_win if WIN else funzioni).flussi(a, {str(x["pid"]) for x in w})
         if fl:
             muto = all(m for _, m in fl)
             r += [("DS", "Audio"), ("DV", "app_fn", self.offri("muto", tuple(i for i, _ in fl), not muto), "Suono dell'app", int(not muto), 1,
@@ -1332,6 +1373,12 @@ class Deck(Casa):
               ("DB", "app_chiudi", id_, "Chiudi tutte" if len(w) > 1 else "Chiudi", "close", "f87171", int(bool(su)), f"Chiudere tutte le {len(w)} finestre di {a['nome']}?" if len(w) > 1 else f"Chiudere {a['nome']}?", "")]
         return r
 
+    def giochi_recenti(self):
+        """[(nome, id per steam://rungameid)] degli ultimi giocati; le scorciatoie hanno l'id a 64 bit."""
+        if not WIN:
+            return funzioni.giochi_steam()
+        return [(g["nome"], int(g["id"]) << 32 | 0x02000000 if g["scorciatoia"] else g["id"]) for g in giochi.libreria()[:8] if g["ultimo"]]
+
     def funzione(self, k):
         cosa, d = self.offerte.get(k, (None, ()))
         if cosa == "voce":
@@ -1350,13 +1397,13 @@ class Deck(Casa):
             return self.lancia(d[0], list(d[1]))
         if cosa == "muto":
             for i in d[0]:
-                esegui(["pactl", "set-sink-input-mute", str(i), "1" if d[1] else "0"], 3)
+                self.volume_win.muto_flusso(i, d[1]) if WIN else esegui(["pactl", "set-sink-input-mute", str(i), "1" if d[1] else "0"], 3)
             return None
         if cosa == "menu":
             self.finestre.agisci(d[0], "attiva")     # molte voci agiscono sulla finestra attiva
             return self.finestre.premi(d[1], d[2])
         if cosa == "davanti":
-            a = next(x for x in self.app_def if x["id"] == d[0])
+            a = self.app_nota(d[0])
             w = self.finestre.di(a)
             q = next((x for x in w if x["id"] == self.scelta.get(d[0])), w[0] if w else None)
             return self.finestre.agisci(q["id"], "attiva") if q else self.comando("app_avvia", d[0], "1")
@@ -1364,6 +1411,8 @@ class Deck(Casa):
 
     def lancia(self, nome, cmd):
         try:
+            if WIN:
+                return win.lancia(cmd)
             # in uno scope proprio: dentro il servizio di deckd le app morirebbero a ogni suo riavvio
             if shutil.which("systemd-run"):
                 cmd = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", *cmd]
@@ -1393,7 +1442,7 @@ class Deck(Casa):
                  ia_conf=int(bool(self.c["hub"].get("impronta"))),
                  pip_si=int(bool(self.s.get("video") and video.programma("casa-pip") and self.finestre.del_video(self.s["titolo"]))),
                  uscita=attiva, arte=self.art["arte"], sfondo=sf, vetro=vetro, sfondo_fisso=(self.fisso or {}).get("sfondo", ""),
-                 vetro_fisso=(self.fisso or {}).get("vetro", ""), casa="|".join(self.c["casa"][:CASA_MAX]), casa_disp={"2x2": "2x4"}.get(self.c.get("casa_disp"), self.c.get("casa_disp", "riga")), pausa_s=self.c.get("pausa_s", 600), airplay_s=self.c.get("airplay_s", 900), vetro_modo=self.c.get("vetro_modo", "ovunque"), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO or WIN), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{accento:06x}")
+                 vetro_fisso=(self.fisso or {}).get("vetro", ""), casa="|".join(self.c["casa"][:CASA_MAX]), casa_disp={"2x2": "2x4"}.get(self.c.get("casa_disp"), self.c.get("casa_disp", "riga")), pausa_s=self.c.get("pausa_s", 600), airplay_s=self.c.get("airplay_s", 900), vetro_modo=self.c.get("vetro_modo", "ovunque"), sfondo_si=int(bool(self.c.get("sfondo_si", True))), desktop=int(SCHERMO), orologio=self.c.get("orologio", "centro"), dock_nascoste=",".join(self.c.get("dock_nascoste", [])), accento=f"{accento:06x}")
         v = self.voce.stato
         v_righe = []
         if v["canale"]:
@@ -1479,7 +1528,7 @@ class Deck(Casa):
         """Ora e date del box nel suo fuso, anche se questo PC (un Raspberry in UTC) ne ha un altro."""
         if not self.c.get("fuso") and SCHERMO:     # il PC col desktop propone il suo
             try:
-                self.c["fuso"] = os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
+                self.c["fuso"] = win.fuso() if WIN else os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
             except IndexError:
                 return
         f = self.c.get("fuso", "")
@@ -1769,6 +1818,8 @@ class Deck(Casa):
 
     async def ascolta_audio(self):
         """Legge volume e uscite quando PipeWire segnala un cambiamento, non piu' ogni secondo."""
+        if WIN:                          # WASAPI risponde in pochi millisecondi: basta rileggere
+            return await self.ciclo(self.audio, 2)
         while True:
             p = None
             try:
@@ -1798,6 +1849,10 @@ class Deck(Casa):
             except OSError:
                 w.write("casa-hub non è collegato\n".encode())
             w.close()
+        if WIN:
+            ciclo = asyncio.get_running_loop()
+            await ciclo.start_serving_pipe(lambda: asyncio.StreamReaderProtocol(asyncio.StreamReader(), cliente), PIPE)
+            return
         p = voce.percorso().with_name("deckd.sock")
         p.parent.mkdir(mode=0o700, exist_ok=True)
         p.unlink(missing_ok=True)
@@ -1882,6 +1937,8 @@ class Deck(Casa):
         s = min(W / w, H / h)
         gx = x0 + min(w - 1, max(0, (bx - (W - w * s) / 2) / s))
         gy = y0 + min(h - 1, max(0, (by - (H - h * s) / 2) / s))
+        if WIN:
+            return self.finestre.tocco(wid, gx, gy, fase)
         if fase == 0:
             self.finestre.agisci(wid, "attiva")          # il clic non deve finire su un'altra finestra sopra di lei
         p = getattr(self, "proc_tocco", None)
@@ -1919,6 +1976,16 @@ class Deck(Casa):
         f = self.finestre.trova(wid)
         prima = await asyncio.to_thread(self.finestre.adatta, wid) if pieno == "1" and f and not f["pip"] else None   # "Guarda sul deck"
         try:
+            if WIN:
+                if not f or f["ridotta"]:
+                    w.write(struct.pack("<I", 0))
+                    return
+                c = finestre_win.Cattura(wid, video.PIENO if pieno == "1" else video.PLAYER, log)
+                try:
+                    await self.app_web.manda(c, "finestra", r, w, log)
+                finally:
+                    c.chiudi()
+                return
             await video.servi(r, w, self.guardabile, await asyncio.to_thread(self.ambiente), lambda i: (self.finestre.trova(i) or {}).get("geo", []), log, riga)
         finally:
             if prima:
@@ -1926,25 +1993,31 @@ class Deck(Casa):
 
     async def avvia(self):
         comuni = [self.hub.gira(), self.ciclo(self.pubblica, 5), self.ciclo(self.limiti.aggiorna, 60), self.ciclo(self.app_web.pulisci, 30), self.ciclo(self.widget_aggiorna, 300)]
-        if WIN:
-            self.volume_win.leggi()
         if not SCHERMO:   # niente desktop: il pannello si', con cio' che arriva dall'hub; solo da rete, con la sfida
             porta = self.c.get("porta_box", PORTA)
             srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
-            vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)   # le app web anche qui (Windows)
+            vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)   # le app web anche qui
             log(f"deckd {VERSIONE} senza schermo, pannello sulla porta {porta}")
             await asyncio.gather(*comuni, srv.serve_forever(), vid.serve_forever(), self.ciclo(self.server, 10), self.ciclo(self.luci_raccogli, 5),
-                                 self.ciclo(self.media, 2), *([self.ciclo(self.audio, 2), self.ciclo(self.app_stato, 3), self.ciclo(self.monitor, 30), self.voce.ascolta()] if WIN else []))
-        srv = await asyncio.start_server(self.cliente, "0.0.0.0", PORTA)
-        log(f"deckd {VERSIONE} in ascolto sulla porta {PORTA}")
+                                 self.ciclo(self.media, 2))
+        porta = self.c.get("porta_box", PORTA)
+        srv = await asyncio.start_server(self.cliente, "0.0.0.0", porta)
+        log(f"deckd {VERSIONE} in ascolto sulla porta {porta}")
         vid = await asyncio.start_server(self.cliente_video, "0.0.0.0", video.PORTA)
         await asyncio.gather(*comuni, srv.serve_forever(), vid.serve_forever(), self.ascolta_audio(), self.voce.ascolta(), self.sportello(), self.ciclo(self.media, 1),
                              self.ciclo(self.app_stato, 3), self.ciclo(self.server, 10),
-                             self.ciclo(self.luci_raccogli, 5), self.ciclo(self.monitor, 30), self.sorveglia_fel())
+                             self.ciclo(self.luci_raccogli, 5), self.ciclo(self.monitor, 30),
+                             *([] if WIN else [self.sorveglia_fel()]))     # su Windows il FEL vuole un driver messo da amministratore: il box parte dalla SD
 
 
 def apri_hub():
     """Apre la pagina di casa-hub già entrati: chiede un biglietto al deckd che gira (vedi casa-hub.desktop)."""
+    if WIN:
+        with open(PIPE, "r+b", buffering=0) as p:
+            p.write(b"biglietto\n")
+            u = p.readline().decode().strip()
+        return os.startfile(u) if u.startswith("https://") else win.notifica("casa-hub", u or "deckd non risponde")
+
     async def f():
         r, w = await asyncio.open_unix_connection(str(voce.percorso().with_name("deckd.sock")))
         w.write(b"biglietto\n")

@@ -5,6 +5,7 @@ import asyncio
 import re
 import shutil
 import struct
+import sys
 from pathlib import Path
 
 PORTA = 8766
@@ -28,6 +29,8 @@ def dividi(resto, pezzo):
 
 
 def programma(nome):
+    if sys.platform == "win32":
+        return nome                        # cattura, tocchi e PiP li fa finestre_win.py, senza programmi a parte
     p = Path.home() / ".local/bin" / nome
     return str(p) if p.exists() else shutil.which(nome)
 

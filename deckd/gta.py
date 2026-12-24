@@ -9,6 +9,7 @@ Se la mod non c'e', restano riquadro, avvio/chiusura e prestazioni di CPU e GPU.
 import base64
 import json
 import os
+import re
 import socket
 import struct
 import threading
@@ -64,7 +65,14 @@ class Gioco:
         p = self.processo()
         if not p:
             return None
-        return {"nome": NOME, "id": "gta6", "da": int(p.info["create_time"]), "minuti": 0, "immagine": "", "pid": p.info["pid"]}
+        # se e' una scorciatoia di Steam (GTA VI lo e'): il suo id, le ore e le immagini scelte in Steam (lette una volta ogni minuto)
+        if time.monotonic() - getattr(self, "steam_letto", -99) > 60:
+            import giochi
+            s = next((x for x in giochi.libreria() if x.get("scorciatoia") and re.search(r"grand theft auto|gta", x["nome"], re.I)), None) if giochi.cartella_steam() else None
+            self.steam, self.steam_letto = (s, *giochi.arte(s["id"])) if s else (None, "", ""), time.monotonic()
+        s, img, logo = self.steam
+        return {"nome": NOME, "id": s["id"] if s else "gta6", "da": int(p.info.get("create_time") or time.time()), "minuti": s["minuti"] if s else 0,
+                "immagine": img, "logo": logo, "pid": p.pid}
 
     def avvia(self):
         exe = self.c.get("gta", {}).get("lanciatore") or LANCIATORE

@@ -3,13 +3,15 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
-import gi
-gi.require_version("Gio", "2.0")
-from gi.repository import Gio, GLib  # noqa: E402
+if sys.platform != "win32":     # su Windows servono solo i pezzi comuni: il resto lo rifa' finestre_win.py
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib  # noqa: E402
 
 NOME, OGG = "it.casadeck.Finestre", "/Finestre"
 XML = f'<node><interface name="{NOME}"><method name="Elenco"><arg type="s" direction="in"/></method><method name="Esito"><arg type="s" direction="in"/></method></interface></node>'
@@ -45,7 +47,7 @@ FIREFOX = r"zen|firefox|librewolf|waterfox|floorp|mullvad"
 CHROMIUM = r"chrom|brave|vivaldi|edge|opera|thorium"
 # l'area utile dello schermo della finestra (senza pannelli)
 AREA = "var a = workspace.clientArea(KWin.MaximizeArea, w.output || workspace.activeScreen, workspace.currentDesktop); "
-GESTI = {"attiva": DAVANTI, "chiudi": "w.closeWindow();", "riduci": "w.minimized = true;", "ingrandisci": DAVANTI + "w.setMaximize(true, true);",
+GESTI = {"attiva": DAVANTI, "mostra": "w.minimized = false;", "chiudi": "w.closeWindow();", "riduci": "w.minimized = true;", "ingrandisci": DAVANTI + "w.setMaximize(true, true);",
          "sinistra": DAVANTI + "workspace.slotWindowQuickTileLeft();", "destra": DAVANTI + "workspace.slotWindowQuickTileRight();",
          "schermo": "var s = workspace.screens; workspace.sendClientToScreen(w, s[(s.indexOf(w.output) + 1) % s.length]);"}
 

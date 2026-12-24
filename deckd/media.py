@@ -1,11 +1,13 @@
 """Cosa suona sul PC: lettori MPRIS (via Gio) e spettro dell'uscita audio. Logica presa da CEC-Over-LAN (tv_info.py)."""
 import subprocess
+import sys
 import threading
 import time
 
-import gi
-gi.require_version("Gio", "2.0")
-from gi.repository import Gio, GLib  # noqa: E402
+if sys.platform != "win32":     # su Windows servono solo i conti dello spettro: i lettori li legge win.py
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib  # noqa: E402
 
 PREF = "org.mpris.MediaPlayer2."
 PLAYER = PREF + "Player"

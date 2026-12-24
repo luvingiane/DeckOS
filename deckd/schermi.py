@@ -1,6 +1,6 @@
 """I monitor del PC e la loro luminosita', tutti, come utente.
 Linux con Plasma 6: org.kde.ScreenBrightness (interni e DDC/CI, gia' letti da Plasma: niente attese di ddcutil).
-Senza Plasma: ddcutil. Windows: la libreria monitorcontrol (DDC/CI), se c'e'.
+Senza Plasma: ddcutil. Windows: dxva2.dll (DDC/CI).
 Un monitor: {"id": "display0" | "ddc:1" | "win:0", "nome": "27E40", "lum": 0-100}."""
 import json
 import re
@@ -36,12 +36,57 @@ def _ddc():
     return out
 
 
-def _win():
-    from monitorcontrol import get_monitors
-    out = []
-    for i, m in enumerate(get_monitors()):
-        with m:
-            out.append({"id": f"win:{i}", "nome": f"Monitor {i + 1}", "lum": m.get_luminance()})
+def _nome_edid(schermo):
+    """Il nome scritto nel monitor (EDID nel registro), dal nome Windows dello schermo (\\\\.\\DISPLAY1)."""
+    import ctypes
+    import winreg
+    from ctypes import wintypes as W
+
+    class Disp(ctypes.Structure):
+        _fields_ = [("cb", W.DWORD), ("nome", W.WCHAR * 32), ("testo", W.WCHAR * 128), ("flag", W.DWORD), ("id", W.WCHAR * 128), ("k", W.WCHAR * 128)]
+    d = Disp(cb=ctypes.sizeof(Disp))
+    if not ctypes.windll.user32.EnumDisplayDevicesW(schermo, 0, ctypes.byref(d), 1):
+        return ""
+    p = d.id.split("#")                     # \\\\?\\DISPLAY#AOC2790#5&...#{...}
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Enum\DISPLAY\{p[1]}\{p[2]}\Device Parameters") as k:
+            e = winreg.QueryValueEx(k, "EDID")[0]
+    except (OSError, IndexError):
+        return ""
+    return next((e[o + 5:o + 18].split(b"\n")[0].decode("ascii", "ignore").strip() for o in (54, 72, 90, 108) if e[o:o + 4] == b"\0\0\0\xfc"), "")
+
+
+def _win(imposta=None):
+    """DDC/CI con dxva2.dll, come utente. imposta: (numero, luminosita'), se no li legge tutti."""
+    import ctypes
+    from ctypes import wintypes as W
+    u, dx, out, trovati = ctypes.windll.user32, ctypes.windll.dxva2, [], []
+
+    class Fisico(ctypes.Structure):
+        _fields_ = [("h", W.HANDLE), ("testo", W.WCHAR * 128)]
+
+    class Info(ctypes.Structure):
+        _fields_ = [("cb", W.DWORD), ("a", W.RECT), ("b", W.RECT), ("flag", W.DWORD), ("nome", W.WCHAR * 32)]
+    giro = ctypes.WINFUNCTYPE(W.BOOL, W.HMONITOR, W.HDC, ctypes.c_void_p, W.LPARAM)(lambda m, *_: trovati.append(m) or True)
+    u.EnumDisplayMonitors(None, None, giro, 0)
+    for i, m in enumerate(trovati):
+        n, info = W.DWORD(), Info(cb=ctypes.sizeof(Info))
+        u.GetMonitorInfoW(W.HMONITOR(m), ctypes.byref(info))
+        if not dx.GetNumberOfPhysicalMonitorsFromHMONITOR(W.HMONITOR(m), ctypes.byref(n)) or not n.value:
+            continue
+        f = (Fisico * n.value)()
+        if not dx.GetPhysicalMonitorsFromHMONITOR(W.HMONITOR(m), n, f):
+            continue
+        try:
+            basso, ora, alto = W.DWORD(), W.DWORD(), W.DWORD()
+            if (imposta and imposta[0] != i) or not dx.GetMonitorBrightness(W.HANDLE(f[0].h), ctypes.byref(basso), ctypes.byref(ora), ctypes.byref(alto)):
+                continue                    # non parla DDC/CI (o spento nel suo menu)
+            campo = max(1, alto.value - basso.value)
+            if imposta and not dx.SetMonitorBrightness(W.HANDLE(f[0].h), basso.value + round(campo * imposta[1] / 100)):
+                raise OSError("il monitor rifiuta la luminosita'")
+            out.append({"id": f"win:{i}", "nome": _nome_edid(info.nome) or f"Monitor {i + 1}", "lum": round((ora.value - basso.value) * 100 / campo)})
+        finally:
+            dx.DestroyPhysicalMonitors(n, f)
     return out
 
 
@@ -63,9 +108,8 @@ def elenco():
 def imposta(id_, lum):
     lum = max(0, min(100, int(lum)))
     if id_.startswith("win:"):
-        from monitorcontrol import get_monitors
-        with get_monitors()[int(id_[4:])] as m:
-            m.set_luminance(lum)
+        if not _win((int(id_[4:]), lum)):
+            raise OSError("monitor non raggiungibile")
     elif id_.startswith("ddc:"):
         subprocess.run(["ddcutil", "setvcp", "10", str(lum), "--display", id_[4:]], capture_output=True, timeout=15, check=True)
     else:

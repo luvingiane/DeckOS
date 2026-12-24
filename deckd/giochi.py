@@ -48,6 +48,19 @@ def _tempi(base):
     return t
 
 
+def arte(i):
+    """(immagine larga, logo) di un gioco per il riquadro di Casa: quella scelta a mano nella griglia di Steam vince su quella ufficiale. "" se mancano."""
+    base = cartella_steam()
+    if not base:
+        return "", ""
+    c = base / "appcache/librarycache" / str(i)
+    pesca = lambda g, *n: next((x for p in n for x in sorted(g.glob(p)) if x.suffix in (".jpg", ".png", ".webp")), None)
+    gr = [f / "grid" for f in base.glob("userdata/[1-9]*/config")]
+    largo = next((x for g in gr if (x := pesca(g, f"{i}_hero.*"))), None) or (next((x for n in ("library_hero.jpg", "header.jpg") for x in c.rglob(n)), None) if c.is_dir() else None)
+    logo = next((g / f"{i}_logo.png" for g in gr if (g / f"{i}_logo.png").exists()), None) or (next(c.rglob("logo.png"), None) if c.is_dir() else None)
+    return str(largo or ""), str(logo or "")
+
+
 def libreria():
     """[{id, nome, minuti, ultimo, poster, logo, scorciatoia}] dal piu' recente; poster e logo sono percorsi o ""."""
     base = cartella_steam()

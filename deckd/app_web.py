@@ -35,7 +35,7 @@ def browser():
     """Il browser da usare, o None. Solo quelli dell'utente o di sistema: niente installazioni."""
     if sys.platform == "win32":
         for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
-            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe", r"Chromium\Application\chrome.exe"):
                 p = Path(base) / rel
                 if base and p.exists():
                     return str(p)
@@ -49,22 +49,19 @@ def browser():
 def ycbcr709(im):
     """RGB -> YCbCr BT.709 a gamma ridotta (16-235), cio' che lo strato video del box si aspetta (strato_video.h, come
     il PiP che esce da GStreamer). Pillow da solo userebbe BT.601 a gamma piena: neri schiacciati e tinte spostate."""
-    import numpy as np
     from PIL import Image
-    r, g, b = (np.asarray(im, dtype=np.float32) / 255).transpose(2, 0, 1)
-    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    cb, cr = (b - y) / 1.8556, (r - y) / 1.5748
-    p = [np.clip(np.rint(v), 0, 255).astype(np.uint8) for v in (16 + 219 * y, 128 + 224 * cb, 128 + 224 * cr)]
-    return Image.merge("YCbCr", [Image.fromarray(x) for x in p])
+    kr, kg, kb, y, cb, cr = 0.2126, 0.7152, 0.0722, 219 / 255, 224 / 255 / 1.8556, 224 / 255 / 1.5748
+    return Image.merge("YCbCr", im.convert("RGB", (kr * y, kg * y, kb * y, 16, -kr * cb, -kg * cb, (1 - kb) * cb, 128,
+                                                   (1 - kr) * cr, -kg * cr, -kb * cr, 128)).split())
 
 
 def jpeg_box(dati, misura):
-    """Un fotogramma del browser (JPEG o PNG) nel formato del box: misura esatta, JPEG baseline 4:2:0 in BT.709."""
-    from PIL import Image
-    im = Image.open(io.BytesIO(dati)).convert("RGB")
+    """Un fotogramma (i byte del browser, o un'immagine RGB gia' aperta) nel formato del box: misura esatta, JPEG baseline 4:2:0 in BT.709."""
+    from PIL import Image, ImageOps
+    im = Image.open(io.BytesIO(dati)).convert("RGB") if isinstance(dati, bytes) else dati
     if im.size != tuple(misura):
         tela = Image.new("RGB", misura)
-        im.thumbnail(misura)
+        im = ImageOps.contain(im, misura)          # anche ingrandita: un PiP e' piccolo
         tela.paste(im, ((misura[0] - im.width) // 2, (misura[1] - im.height) // 2))
         im = tela
     b = io.BytesIO()
@@ -238,11 +235,15 @@ class App:
                     self.log(f"app {id_}: chiusa (nessuno la guardava)")
 
     async def servi(self, id_, r, w, log=print):
-        """Il canale video del box per un'app: stessi messaggi di video.py (lunghezza + JPEG, un byte di conferma)."""
         s = await asyncio.to_thread(self.sessione, id_)
         if not s:
             w.write(struct.pack("<I", 0))
             return
+        await self.manda(s, f"app {id_}", r, w, log)
+
+    @staticmethod
+    async def manda(s, nome, r, w, log=print):
+        """Il canale video del box per una sessione (qui, o finestre_win.Cattura): stessi messaggi di video.py (lunghezza + JPEG, un byte di conferma)."""
         ev, ciclo, volo, mandato = asyncio.Event(), asyncio.get_running_loop(), 0, -1
         s.avvisi.append((ciclo, ev))
         ev.set()
@@ -259,7 +260,7 @@ class App:
             ev.set()
 
         c = asyncio.create_task(conferme())
-        log(f"app {id_}: sul box")
+        log(f"{nome}: sul box")
         try:
             while volo > -999 and s.viva():
                 await ev.wait()
@@ -277,7 +278,7 @@ class App:
             c.cancel()
             s.avvisi.remove((ciclo, ev))
             s.vista = time.monotonic()
-            log(f"app {id_}: via dal box, {mandato + 1 if mandato >= 0 else 0} fotogrammi")
+            log(f"{nome}: via dal box, {mandato + 1 if mandato >= 0 else 0} fotogrammi")
 
 
 if __name__ == "__main__":      # prova: python3 app_web.py URL -> 3 fotogrammi in /tmp-like cartella corrente

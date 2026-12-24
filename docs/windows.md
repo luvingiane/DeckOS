@@ -2,11 +2,13 @@
 
 Stesso protocollo e stesso hub del deckd Linux; sul PC cambiano solo i moduli che parlano col sistema. **Sempre come utente**: niente servizi, niente amministratore.
 
-- `deckd/win.py`: stato del PC (psutil, nvidia-smi), volume e muto (pycaw), media (SMTC, `winsdk`).
+- `deckd/win.py`: stato del PC (psutil, nvidia-smi), audio (pycaw: volume, uscite, muto per app; spettro in loopback WASAPI), media con copertina (SMTC), app di Start
+  (anche dello Store), attività pianificate dell'utente al posto dei servizi, notifiche, messaggi, podcast (lettore di Windows, niente mpv).
+- `deckd/finestre_win.py`: finestre (elenco, gesti, menu classici), «Guarda sul deck» (Windows.Graphics.Capture) e tocchi. Stessa interfaccia di `finestre.py`.
 - `deckd/gta.py`: GTA VI (VODKA). Riquadro di Casa, pagina «GTA VI» (prestazioni, interruttori, armi, azioni) e avvio/chiusura.
   Il secondo schermo è la mod leonidual (branch `casa-deck` di `AntonioDOrazio/leonidual`): deckd è cliente del suo WebSocket su 127.0.0.1:8780,
   quindi niente porte aperte in più e nessuna pagina nuova sul box (è la finestra di dettaglio generica). L'FPS lo conta la mod dai tick dello script.
-- Installazione: `py -3.12 -m venv .venv-win`, poi `.venv-win\Scripts\pip install psutil pycaw winsdk Pillow numpy monitorcontrol tzdata`.
+- Installazione: nessuna a mano. `strumenti\deckd-win.ps1` crea da solo il venv in `~\.config\carplay-deck-win\venv` (fuori dal repo, così una pulizia da Linux non lo cancella) e ci installa le dipendenze.
 - Avvio: `strumenti\deckd-win.ps1` (una volta); `-Installa` registra l'attività dell'utente all'accesso, `-Rimuovi` la toglie.
 - Configurazione, identità e log: `<home>\.config\carplay-deck-win\` (mai su C:). `CASADECK_HOME` la sposta.
 - Il primo collegamento all'hub resta «in attesa»: va approvato dalla pagina dell'hub.
@@ -17,8 +19,18 @@ Stesso protocollo e stesso hub del deckd Linux; sul PC cambiano solo i moduli ch
   Serve Vencord installato col suo installer; poi `strumenti\discord-win.ps1 -Da <dist>` copia la build (la stessa di Linux,
   `strumenti/discord.sh compila`) in `%APPDATA%\Vencord\dist` con copia di
   riserva, e si riavvia Discord. `-Ripristina` torna indietro.
-- Non ancora: finestre e PiP del desktop, messaggi di Telegram e WhatsApp.
-- Pagine nuove (23/12), da provare su Windows: Giochi (libreria dal registro, obiettivi con lo Steam ID dell'account usato
-  per ultimo), Schermi (monitor via `monitorcontrol`, DDC/CI), Podcast (serve `mpv` nel PATH, per esempio da scoop o winget,
-  sempre come utente; le iscrizioni arrivano dall'hub, che le conserva da quando il deckd di Linux le ha pubblicate),
-  meteo e calendari dell'hub (iCloud e Google). I messaggi di Telegram e WhatsApp su Windows non ci sono ancora.
+  Se un aggiornamento di Discord fa reinstallare Vencord (attività `UpdateVencord`), il plugin sparisce: si rilancia `discord-win.ps1 -Da`.
+- App: con `app: "auto"` sono quelle fissate sulla barra delle applicazioni, più Steam. Gli id non hanno spazi (`visual-studio-2022`).
+- Messaggi di Telegram e WhatsApp: dal centro notifiche; «da leggere» = notifiche ancora lì. Serve il permesso in Impostazioni > Privacy > Notifiche.
+- PiP: spento apposta su Windows (scelta del 23/12); per un video c'è «Guarda sul deck».
+- Schermi: DDC/CI con `dxva2.dll`, nessuna libreria in più.
+- Pagina dell'hub già entrati: `strumenti\deckd-win.ps1 -Hub`.
+- Prima di riavviare deckd o Discord: `strumenti/in_chiamata.py` (esce 1 se c'è una chiamata).
+
+## Cosa Windows non dà a un utente normale
+
+- Comandare le finestre dei programmi avviati come amministratore.
+- Temperatura della CPU e giri delle ventole (serve un driver).
+- Fotogrammi dei giochi senza mod: PresentMon vuole il gruppo «Performance Log Users».
+- Caricare il box via FEL: xfel vuole il driver WinUSB. Il box parte dalla microSD.
+- Menu delle app senza menu classico (browser, Electron, Store). Niente AirPlay (shairport-sync).
