@@ -129,7 +129,7 @@ const ARCHIVI = () => [SelectedChannelStore, VoiceStateStore, CallStore, MediaEn
 export default definePlugin({
     name: "CasaDeck",
     description: "Shows the call on the home panel and lets you answer from there",
-    authors: [{ name: "carplay-deck", id: 0n }],
+    authors: [{ name: "DeckOS", id: 0n }],
     enabledByDefault: true,
     flux: {
         SPEAKING({ userId, speakingFlags }: { userId: string; speakingFlags: number; }) {
