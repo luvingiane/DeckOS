@@ -10,22 +10,22 @@
 
 	aliases {
 		serial0 = &uart0;
-		mmc0 = &mmc0;   /* nomi fissi: la SD e' sempre mmcblk0 */
+		mmc0 = &mmc0;   /* fixed names: the SD is always mmcblk0 */
 		mmc1 = &mmc1;
 	};
 
 	chosen {
-		/* nessuna UART: console sul pannello (tty0); gadget USB dal firmware iniziale */
+		/* no UART: console on the panel (tty0); USB gadget from the initial firmware */
 		bootargs = "console=tty0 loglevel=7 earlycon=sbi panic=3 drm_kms_helper.drm_fbdev_overalloc=200 printk.time=1 g_ncm.dev_addr=02:ca:fe:00:00:02 g_ncm.host_addr=02:ca:fe:00:00:01";
 	};
 
 	memory@40000000 {
 		device_type = "memory";
-		reg = <0x40000000 0x04000000>;	/* 64 MB (rilevati con xfel) */
+		reg = <0x40000000 0x04000000>;	/* 64 MB (found with xfel) */
 	};
 
-	/* il chip WiFi e' sempre alimentato: nessun piedino d'accensione (verificato con box/wifi/sdio_prova.c) */
-	vcc_3v3: vcc-3v3 {   /* SD dello slot: alimentata sempre */
+	/* the WiFi chip is always powered: no enable pin (checked with box/wifi/sdio_test.c) */
+	vcc_3v3: vcc-3v3 {   /* the slot's SD: always powered */
 		compatible = "regulator-fixed";
 		regulator-name = "vcc-3v3";
 		regulator-min-microvolt = <3300000>;
@@ -43,7 +43,7 @@
 
 	backlight: backlight {
 		compatible = "pwm-backlight";
-		pwms = <&pwm 7 50000 0>;	/* PWM7 su PD22, 50 kHz */
+		pwms = <&pwm 7 50000 0>;	/* PWM7 on PD22, 50 kHz */
 		enable-gpios = <&pio 6 15 GPIO_ACTIVE_HIGH>;	/* PG15 */
 		brightness-levels = <0 100>;
 		num-interpolated-steps = <100>;
@@ -86,17 +86,17 @@
 	status = "okay";
 };
 
-/* usato da OpenSBI per il reboot: panic -> reset -> la SD riporta il box in FEL */
+/* used by OpenSBI to reboot: panic -> reset -> the SD brings the box back (or to FEL) */
 &wdt {
 	status = "okay";
 };
 
-/* LDO analogico interno: alimenta il DPHY MIPI. Senza consumatori il kernel lo spegne dopo 30 s e il display muore */
+/* internal analog LDO: it powers the MIPI DPHY and the audio codec. Without consumers the kernel turns it off after 30 s and the display dies */
 &reg_aldo {
 	regulator-always-on;
 };
 
-/* touch: I2C3 su PG10 (SCL) / PG11 (SDA), indirizzo 0x5d (tipico Goodix GT911); IRQ PG7, reset PG8 */
+/* touch: I2C3 on PG10 (SCL) / PG11 (SDA), address 0x5d (Goodix GT911); IRQ PG7, reset PG8 */
 &pio {
 	i2c3_pg10_pins: i2c3-pg10-pins {
 		pins = "PG10", "PG11";
@@ -119,11 +119,11 @@
 		reset-gpios = <&pio 6 8 GPIO_ACTIVE_HIGH>;
 		touchscreen-size-x = <1024>;
 		touchscreen-size-y = <600>;
-		/* nessuna inversione: il ctp_revert_x_flag del Melis non vale per Linux (verificato a occhio) */
+		/* no inversion: Melis' ctp_revert_x_flag does not apply to Linux (checked by eye) */
 	};
 };
 
-/* microSD dello slot (PF0-PF5): da qui parte il box; Linux la scrive per aggiornarsi */
+/* the slot's microSD (PF0-PF5): the box boots from it; Linux writes it to update itself */
 &mmc0 {
 	pinctrl-0 = <&mmc0_pins>;
 	pinctrl-names = "default";
@@ -136,7 +136,7 @@
 	status = "okay";
 };
 
-/* WiFi iComm SV6256P (3030:3030) su SDIO, PG0-PG5 */
+/* WiFi iComm SV6256P (3030:3030) on SDIO, PG0-PG5 */
 &mmc1 {
 	pinctrl-0 = <&mmc1_pins>;
 	pinctrl-names = "default";
@@ -150,3 +150,22 @@
 	keep-power-in-suspend;
 	status = "okay";
 };
+
+/* audio: the F133 codec's DAC -> line out -> the board's amplifier -> internal speaker. The original sys_config's
+   gpio-spk = PH09 is the reference board's template (the F133 has no port H): no enable pin is known, the amplifier
+   is taken as always on. The headphone output is routed too, in case the amplifier hangs from it */
+&codec {
+	avcc-supply = <&reg_aldo>;
+	hpvcc-supply = <&reg_aldo>;
+	widgets = "Speaker", "Internal Speaker";
+	routing = "Internal Speaker", "LINEOUTL",
+		  "Internal Speaker", "LINEOUTR",
+		  "Internal Speaker", "HPOUTL",
+		  "Internal Speaker", "HPOUTR";
+	status = "okay";
+};
+
+&dma {
+	status = "okay";
+};
+

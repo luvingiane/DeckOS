@@ -10,6 +10,7 @@
 /* every text shown goes through T(): the translation happens here, not at every call */
 #define lv_label_set_text(o, t) lv_label_set_text(o, T(t))
 #define lv_label_set_text_fmt(o, f, ...) lv_label_set_text_fmt(o, T(f), __VA_ARGS__)
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,7 +60,7 @@ enum { P_HOME, P_AUDIO, P_LIGHTS, P_SERVER, P_PC, P_APP, P_GAMES, P_PODCAST, P_A
 static char detail_title[64];
 static int detail_root;           /* the detail is a dock page (Games): no back button */
 static const char *NAMES[N_PAGES] = { "Home", "Audio", "Lights", "Computer", "PC", "App", "Games", "Podcast", "AI", "Screens", "Settings", "" };
-static const char *TITLES[N_PAGES] = { "Home", "Audio", "Lights", "Computer e server", "Computer", "Applicazioni", "Games", "Podcast", "Artificial intelligence", "Screens", "Impostazioni", detail_title };
+static const char *TITLES[N_PAGES] = { "Home", "Audio", "Lights", "Computers and servers", "Computer", "Applications", "Games", "Podcast", "Artificial intelligence", "Screens", "Settings", detail_title };
 static const char *ICONS[N_PAGES] = { ICO_HOME, ICO_MUSIC_NOTE, ICO_LIGHTBULB, ICO_DNS, ICO_COMPUTER, ICO_APPS, ICO_SPORTS_ESPORTS, ICO_PODCASTS, ICO_SMART_TOY, ICO_MONITOR, ICO_SETTINGS, ICO_INFO };
 /* the pages that have nothing to do without a PC */
 static const int SERVE_PC[N_PAGES] = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1 };
@@ -584,7 +585,7 @@ static int hidden(int p)
 static int configured(int p)
 {
 	if (hidden(p)) return 0;
-	return p == P_LIGHTS ? S.lights_conf : p == P_SERVER ? S.srv_conf || S.n_pc : p == P_AI ? S.ai_conf : p == P_GAMES || p == P_PODCAST ? S.desktop : 1;
+	return p == P_LIGHTS ? S.lights_conf : p == P_SERVER ? S.srv_conf || S.n_pc : p == P_AI ? S.ai_conf : 1;   /* Games and Podcast: the hub keeps them for when the PC is off */
 }
 
 /* dock: time and network at the top, the pages in the middle, Home at the bottom */

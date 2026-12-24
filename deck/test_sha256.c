@@ -6,7 +6,7 @@ static int equal(const uint8_t *h, const char *expected)
 {
 	char x[65];
 	for (int i = 0; i < 32; i++) sprintf(x + 2 * i, "%02x", h[i]);
-	printf("%s %s\n", x, strcmp(x, expected) ? "SBAGLIATO" : "ok");
+	printf("%s %s\n", x, strcmp(x, expected) ? "WRONG" : "ok");
 	return !strcmp(x, expected);
 }
 

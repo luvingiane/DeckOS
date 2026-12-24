@@ -308,9 +308,9 @@ class Players:
             return "The player is not responding"
         if what == "play_pause":
             ok = await s.try_toggle_play_pause_async()
-        elif what == "precedente":
+        elif what in ("previous", "precedente"):
             ok = await s.try_skip_previous_async()
-        elif what == "successivo":
+        elif what in ("next", "successivo"):
             ok = await s.try_skip_next_async()
         elif what == "mixed":
             ok = await s.try_change_shuffle_active_async(not s.get_playback_info().is_shuffle_active)

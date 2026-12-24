@@ -132,3 +132,17 @@ def hours(minutes):
 if __name__ == "__main__":
     l = library()
     print(len(l), "games;", [(g["name"], hours(g["minutes"]), when(g["last"]), bool(g["poster"]), bool(g["logo"])) for g in l[:8]])
+
+
+CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/"
+
+
+def from_hub(lib):
+    """The library a PC published to the hub (the PC may be off): images from Steam's CDN, none for shortcuts."""
+    out = []
+    for g in lib:
+        steam_ = not g.get("shortcut") and str(g.get("id", "")).isdigit()
+        out.append({**g, "poster": f"{CDN}{g['id']}/library_600x900.jpg" if steam_ else "", "wide": f"{CDN}{g['id']}/library_hero.jpg" if steam_ else "",
+                    "logo": f"{CDN}{g['id']}/logo.png" if steam_ else ""})
+    return sorted(out, key=lambda g: -(g.get("last") or 0))
+

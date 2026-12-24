@@ -26,6 +26,45 @@ def row(d):
     return (json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 
 
+def mac_address():
+    """This PC's MAC on the default route (Linux), or the one Python sees (Windows): for Wake-on-LAN."""
+    try:
+        for l in Path("/proc/net/route").read_text().splitlines()[1:]:
+            f = l.split()
+            if f[1] == "00000000":
+                return Path(f"/sys/class/net/{f[0]}/address").read_text().strip()
+    except OSError:
+        pass
+    import uuid
+    n = uuid.getnode()
+    return "" if n >> 40 & 1 else ":".join(f"{n >> s & 0xff:02x}" for s in range(40, -1, -8))   # bit 40: made up, no card
+
+
+def _broadcasts():
+    """The broadcast address of each local IPv4 network (Linux: ip; elsewhere only 255.255.255.255 is used)."""
+    import subprocess
+    try:
+        out = subprocess.run(["ip", "-4", "-j", "addr"], capture_output=True, text=True, timeout=3).stdout
+        return [a["broadcast"] for i in json.loads(out) for a in i.get("addr_info", []) if a.get("broadcast")]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def wake_on_lan(mac):
+    """The magic packet (6 x FF, then the MAC 16 times) as a broadcast on port 9 of every network here."""
+    b = bytes.fromhex(mac.replace(":", "").replace("-", ""))
+    if len(b) != 6:
+        return
+    p = b"\xff" * 6 + b * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for dest in ["255.255.255.255"] + _broadcasts():
+            try:
+                s.sendto(p, (dest, 9))
+            except OSError:
+                pass
+
+
 def identity(folder):
     """Id and key of this computer, created only once."""
     p = Path(folder) / "dispositivo.json"
@@ -142,6 +181,8 @@ class Link:
                 f = self.expected.pop(m["n"])
                 if not f.done():
                     f.set_result(m)
+            elif m["t"] == "wake":           # the hub asks every deckd: the one on the same network wakes the PC
+                await asyncio.to_thread(wake_on_lan, str(m.get("mac", "")))
             elif m["t"] in ("cmd", "window"):
                 t = asyncio.create_task(self._per_noi(m, w))
                 self.tasks.add(t)

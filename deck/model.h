@@ -92,6 +92,7 @@ typedef struct {
 	struct { char chi[16], name[28], note[40]; int resta; } lim[3]; int n_lim;   /* subscriptions: what is left in %, -1 = CLI disconnected */
 
 	int box_brightness, monitor_brightness, monitor_ok;
+	int box_audio, box_volume;     /* port where deckd streams to the box's speaker, 0 = nothing (box_audio.h); volume 0-100 */
 	struct { char id[24], name[32]; int bright; } mon[4]; int n_mon;   /* all the PC's monitors (O rows) */
 	char mode_network[12];         /* auto, lan, tailscale */
 	int shutdown_s;
@@ -101,6 +102,7 @@ typedef struct {
 
 /* implemented by the platform (box or simulator) */
 void deck_command(const char *action, const char *id, const char *value);
+void ui_map_pos(int x, int y, int h);    /* GTA map: the player in the image (page_window.c) */
 /* language (lang.c): T() translates an English text into the chosen language */
 const char *T(const char *s);
 void lang_set(const char *code);

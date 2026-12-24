@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 DAYS = "lun mar mer gio ven sab dom".split()
-DURATIONS = {300: "5 hours", 10080: "Settimana", 43200: "30 days"}
+DURATIONS = {300: "5 hours", 10080: "Week", 43200: "30 days"}
 
 
 def expiry(t, current_time=None):
@@ -40,7 +40,7 @@ def read_text(t, current_time=None):
     """Windows [{name, used, end}] from the /usage text; empty if the CLI is not connected."""
     r = []
     for which, model, used, end in re.findall(r"^Current (session|week)(?: \(([^)]*)\))?: (\d+)% used(?: · resets (.*))?$", t, re.M):
-        name = "5 hours" if which == "session" else "Settimana" if model in ("", "all models") else f"Settimana {model.removesuffix(' only')}"
+        name = "5 hours" if which == "session" else "Week" if model in ("", "all models") else f"Week {model.removesuffix(' only')}"
         r.append({"name": name, "used": min(100, int(used)), "end": expiry(end, current_time)})
     return r
 
@@ -113,7 +113,7 @@ class Limits:
                 if n is None or not n["windows"] and not n["state"]:
                     continue
                 if not n["windows"]:                          # disconnected: the last reading stays, with its time
-                    self.data[chi] = {**v, "state": n["state"], "alle": v.get("alle", 0)}
+                    self.data[chi] = {**v, "state": n["state"], "at": v.get("at", 0)}
                     continue
                 stale = {f["name"]: f for f in v["windows"]}
                 for f in n["windows"]:
@@ -122,7 +122,7 @@ class Limits:
                     f["finished"] = f["used"] >= 100
                     if f["finished"] and not stale.get(f["name"], {}).get("finished"):
                         self.notify(f"{chi}: {f['name']}", "Limit reached" + (f", back {when(f['end'], now)}" if f["end"] else ""))
-                self.data[chi] = {**n, "alle": int(now)}
+                self.data[chi] = {**n, "at": int(now)}
         if json.dumps(self.data) != before:
             t = self.file.with_suffix(".tmp")
             t.write_text(json.dumps(self.data))
@@ -134,7 +134,7 @@ def join(many):
     r = {}
     for d in many:
         for chi, x in (d or {}).items():
-            if chi not in r or (bool(x["windows"]), x.get("alle", 0)) > (bool(r[chi]["windows"]), r[chi].get("alle", 0)):
+            if chi not in r or (bool(x["windows"]), x.get("at", 0)) > (bool(r[chi]["windows"]), r[chi].get("at", 0)):
                 r[chi] = x
     return r
 
@@ -143,9 +143,9 @@ def rows(data, current_time=None):
     """For the deck: (who, window, % left or -1, note)."""
     now, r = current_time or time.time(), []
     for chi, d in sorted(data.items()):
-        old = d.get("alle", 0) and now - d["alle"] > 1200
+        old = d.get("at", 0) and now - d["at"] > 1200
         for f in d["windows"]:
-            note = f"read {when(d['alle'], now)}" if old else f"renews {when(f['end'], now)}" if f["end"] else ""
+            note = f"read {when(d['at'], now)}" if old else f"renews {when(f['end'], now)}" if f["end"] else ""
             r.append((chi, f["name"], 100 - f["used"], note))
         if not d["windows"] and d.get("state") == "login":
             r.append((chi, "", -1, "The CLI is not logged in"))
@@ -160,7 +160,7 @@ if __name__ == "__main__":
     s = "You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 88% used · resets Dec 21, 1pm (Europe/Rome)\n" \
         "Current week (all models): 68% used · resets Dec 21, 11:00pm (Europe/Rome)\nCurrent week (Sonnet only): 3% used\n"
     f = read_text(s, T)
-    assert [(x["name"], x["used"]) for x in f] == [("5 hours", 88), ("Settimana", 68), ("Settimana Sonnet", 3)]
+    assert [(x["name"], x["used"]) for x in f] == [("5 hours", 88), ("Week", 68), ("Week Sonnet", 3)]
     assert f[0]["end"] == T + 8400 and when(f[0]["end"], T) == "at 13:00" and f[2]["end"] == 0
     assert expiry("Jan 2 at 9:30am (Europe/Rome)", T) > T and expiry("9am", T) > T and expiry("boh", T) == 0
     assert read_text("Estimated cost: $0.0000") == []

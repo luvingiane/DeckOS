@@ -106,22 +106,22 @@ class Proxmox:
               "34d399" if on else "f87171")]
         r += [("DT", "Status"),
               ("DM", f"CPU ({core:g} core)", f"{s.get('cpu', 0) * 100:.1f}%", round(s.get("cpu", 0) * 100)),
-              ("DM", "Memoria", f"{gb(s.get('mem') if on else 0)} / {gb(s.get('maxmem'))}", perc(s.get("mem", 0) if on else 0, s.get("maxmem"))),
+              ("DM", "Memory", f"{gb(s.get('mem') if on else 0)} / {gb(s.get('maxmem'))}", perc(s.get("mem", 0) if on else 0, s.get("maxmem"))),
               ("DM", "Disk", f"{gb(s['disk'])} / {gb(s.get('maxdisk'))}" if s.get("disk") else gb(s.get("maxdisk")),
                perc(s["disk"], s.get("maxdisk")) if s.get("disk") else -1)]
         if on:
             r += [("DM", "Read from disk", gb(s.get("diskread")), -1), ("DM", "Written to disk", gb(s.get("diskwrite")), -1),
                   ("DM", "Up since", duration(s.get("uptime")), -1),
                   ("DM", "Network in", gb(s.get("netin")), -1), ("DM", "Network out", gb(s.get("netout")), -1)]
-        r += [("DS", "Resources"), ("DR", "Core", f"{core:g}"), ("DR", "Memoria", gb(s.get("maxmem"))),
+        r += [("DS", "Resources"), ("DR", "Core", f"{core:g}"), ("DR", "Memory", gb(s.get("maxmem"))),
               ("DR", "Address", extra.get("ip") or "–")]
         if c.get("tags"):
             r.append(("DR", "Tag", c["tags"].replace(";", ", ")))
         r.append(("DI", "Start at boot", "guest_onboot", f"{kind}:{vid}", int(bool(c.get("onboot")))))
         app = extra.get("app") or []
         if app:
-            r.append(("DS", "Applicazioni"))
-            r += [("DR", a["name"], "aggiornamento disponibile" if a["agg"] else "aggiornata") for a in app]
+            r.append(("DS", "Applications"))
+            r += [("DR", a["name"], "update available" if a["agg"] else "up to date") for a in app]
         r.append(("DS", "Hardware"))
         names = {"sockets": "Socket CPU", "cpu": "CPU type", "bios": "BIOS", "machine": "Machine", "ostype": "System", "arch": "Architettura",
                 "vga": "Graphics card", "scsihw": "Controller", "swap": "Swap (MB)", "features": "Actions"}

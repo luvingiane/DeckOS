@@ -4,6 +4,7 @@
 #include "proto.h"
 #include "jpeg_c906.h"
 #include "video_layer.h"
+#include "box_audio.h"
 #include "video_glass.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -172,6 +173,12 @@ static int address(int i, char *ip, int *port)
 
 void proto_snapshot(const state_t *n)
 {
+	{       /* the speaker: deckd says when it streams to the box, and from where (the deckd of this link) */
+		char ip[24];
+		int port;
+		int ok = cur >= 0 && address(cur, ip, &port);
+		box_audio_set(ok ? n->box_audio : 0, n->box_volume, ok ? ip : NULL);
+	}
 	static char disp[8] = "row";
 	if (disp_read[0]) { snprintf(disp, sizeof disp, "%s", disp_read); disp_read[0] = 0; }   /* the one it started with: before the comparison */
 	int lang = n->lang[0] && strcmp(n->lang, lang_current()), home = n->home_layout[0] && strcmp(n->home_layout, disp);

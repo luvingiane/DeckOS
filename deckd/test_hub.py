@@ -102,7 +102,7 @@ async def main():
     assert (await H_("/api/password", j, Cookie=ck, Origin="https://elsewhere.it"))[0] == 403
     assert (await H_("/api/password", j, Cookie=ck, Origin=f"https://127.0.0.1:{W}"))[0] == 200
     o = f"https://127.0.0.1:{W}"
-    assert (await H_("/api/enter", b'{"password":"sbagliata"}', Origin=o))[0] == 403 and (await H_("/api/enter", j, Origin=o))[0] == 200
+    assert (await H_("/api/enter", b'{"password":"wrong"}', Origin=o))[0] == 403 and (await H_("/api/enter", j, Origin=o))[0] == 200
     assert "a password" not in (T / "hub/home.json").read_text() and oct((T / "hub/home.json").stat().st_mode)[-3:] == "600"
     for t in (ta, tb, tf, tz):
         t.cancel()

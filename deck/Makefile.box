@@ -3,8 +3,8 @@ CC = riscv64-linux-gnu-gcc
 CFLAGS = -O3 -mcpu=thead-c906 -mno-strict-align -I. -DLV_CONF_INCLUDE_SIMPLE -Ilvgl
 LVSRC = $(shell find -L lvgl/src -name '*.c')
 OBJ = $(patsubst %.c,box-obj/%.o,$(LVSRC) $(wildcard gen/*.c))
-deck: main_box.c proto.c proto.h ui.c ui_pages.c lang.c lang/it.inc sha256.h $(wildcard page_*.c) jpeg_c906.h video_layer.h video_glass.h model.h icons.h $(OBJ)
-	$(CC) $(CFLAGS) -static -Wall -Wno-unused-function -fwrapv -o $@ main_box.c proto.c ui.c $(OBJ) -lm
+deck: main_box.c proto.c proto.h ui.c ui_pages.c lang.c lang/it.inc sha256.h $(wildcard page_*.c) jpeg_c906.h video_layer.h video_glass.h box_audio.h model.h icons.h $(OBJ)
+	$(CC) $(CFLAGS) -static -Wall -Wno-unused-function -fwrapv -o $@ main_box.c proto.c ui.c $(OBJ) -lm -pthread
 	cp $@ $@.simboli
 	riscv64-linux-gnu-strip $@
 box-obj/%.o: %.c lv_conf.h blend_c906.h

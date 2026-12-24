@@ -139,7 +139,7 @@ class Players:
         """Runs on the chosen player. Returns an error text, or None."""
         if not self.chosen:
             return "Nothing playing"
-        method = {"play_pause": "PlayPause", "precedente": "Previous", "successivo": "Next"}.get(what)
+        method = {"play_pause": "PlayPause", "previous": "Previous", "next": "Next", "precedente": "Previous", "successivo": "Next"}.get(what)
         try:
             if method:
                 self.call(self.chosen, OGG, PLAYER, method, ms=3000)

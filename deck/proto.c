@@ -156,6 +156,7 @@ static void row_received(char *r)
 	if (c[0][0] == 'D') { ui_window_row(c, n); return; }
 	if (!strcmp(c[0], "WIFI") && n >= 3) { ui_wifi_remember(c[1], c[2]); return; }
 	if (!strcmp(c[0], "W") && n >= 2) { ui_video_open(c[1]); return; }
+	if (!strcmp(c[0], "MAPPOS") && n >= 4) { ui_map_pos(atoi(c[1]), atoi(c[2]), atoi(c[3])); return; }
 	if (!strcmp(c[0], "WP")) { ui_show_page(1); ui_video_only(1); return; }
 	if (!strcmp(c[0], "N") && n >= 2) { ui_alert(c[1]); return; }
 	if (!strcmp(c[0], "F") && n >= 2) {
@@ -221,6 +222,8 @@ static void row_received(char *r)
 		else if (!strcmp(k, "monitor_brightness")) N->monitor_brightness = atoi(v);
 		else if (!strcmp(k, "monitor_ok")) N->monitor_ok = atoi(v);
 		else if (!strcmp(k, "box_brightness")) N->box_brightness = atoi(v);
+		else if (!strcmp(k, "box_audio")) N->box_audio = atoi(v);
+		else if (!strcmp(k, "box_volume")) N->box_volume = atoi(v);
 		else if (!strcmp(k, "lang")) copy(N->lang, sizeof N->lang, v);
 		else if (!strcmp(k, "home_layout")) copy(N->home_layout, sizeof N->home_layout, v);
 		else if (!strcmp(k, "pause_s")) N->pause_s = atoi(v);

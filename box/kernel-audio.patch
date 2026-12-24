@@ -1,0 +1,12 @@
+diff --git a/sound/soc/sunxi/Kconfig b/sound/soc/sunxi/Kconfig
+index cb12f12f4..1db199cf8 100644
+--- a/sound/soc/sunxi/Kconfig
++++ b/sound/soc/sunxi/Kconfig
+@@ -33,6 +33,7 @@ config SND_SUN8I_CODEC_ANALOG
+ config SND_SUN20I_CODEC
+ 	tristate "Allwinner D1 (sun20i) Audio Codec"
+ 	depends on ARCH_SUNXI || COMPILE_TEST
++	select SND_SOC_GENERIC_DMAENGINE_PCM
+ 	help
+ 	  Say Y or M to add support for the audio codec in Allwinner D1 SoC.
+ 

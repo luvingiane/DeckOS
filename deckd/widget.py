@@ -7,6 +7,7 @@ import html
 import json
 import os
 import re
+import zlib
 import subprocess
 import sys
 import threading
@@ -26,7 +27,7 @@ except ImportError:          # without dateutil repeating events count only the 
     rrulestr = None
 
 UA = {"User-Agent": "casa-deck"}
-DAYS = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 # Open-Meteo WMO codes: text and icon (Material Symbols, deck/genfont.py)
 WMO = [((0,), "Clear", "sunny"), ((1, 2), "Partly cloudy", "partly_cloudy_day"), ((3,), "Cloudy", "cloud"),
        ((45, 48), "Fog", "foggy"), ((51, 53, 55, 56, 57), "Drizzle", "rainy"), ((61, 63, 65, 66, 67, 80, 81, 82), "Rain", "rainy"),
@@ -367,10 +368,22 @@ def events_since_json(l, locale):
     return [(datetime.fromtimestamp(a, locale), datetime.fromtimestamp(b, locale), g, t, lu, f) for a, b, g, t, lu, f in l]
 
 
+PALETTE = ("60a5fa", "34d399", "f472b6", "fbbf24", "a78bfa", "f87171", "22d3ee", "fb923c")
+
+
 class Calendar:
     def __init__(self):
         self.cache = {}       # source -> (when, text)
+        self.own = []
         self.events = []
+        self.colors = {}      # calendar name -> RRGGBB (Evolution's); the others get one from the palette
+
+    def colour(self, name):
+        c = self.colors.get(name, "")
+        m = re.fullmatch(r"rgba?\((\d+),\s*(\d+),\s*(\d+).*\)", c)        # Evolution gives "#rrggbb" or "rgb(r,g,b)"
+        if m:
+            return "%02x%02x%02x" % tuple(int(x) for x in m.groups())
+        return c.lstrip("#")[:6] if re.fullmatch(r"#?[0-9a-fA-F]{6}", c) else PALETTE[zlib.crc32(name.encode()) % len(PALETTE)]
 
     def read(self, origin):
         if origin.startswith("BEGIN:VCALENDAR"):      # already the text (evolution_calendars)
@@ -388,18 +401,27 @@ class Calendar:
                 pass          # the last good copy stays
         return text
 
+    @staticmethod
+    def span(locale):
+        """From the first day of the previous month to a year ahead: enough for the month view."""
+        today = datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
+        since = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+        return since, since + timedelta(days=430)
+
     def update(self, sources, others=()):
-        """sources: [(name, ICS file or address)]; others: events already read elsewhere (the hub: iCloud, Google), as JSON."""
+        """sources: [(name, ICS file or address)]; others: events already read elsewhere (the hub: iCloud, Google, the
+        other PCs), as JSON. self.own: only this computer's, to publish."""
         locale = datetime.now().astimezone().tzinfo
-        since = datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
-        a = since + timedelta(days=14)
-        ev, seen = [], set()
-        everything = [e for name, s in sources for e in events_ics(self.read(s), name, since, a, locale)] + events_since_json(others, locale)
-        for e in everything:
-            if (e[0], e[3]) not in seen:
-                seen.add((e[0], e[3]))
-                ev.append(e)
-        self.events = sorted(ev, key=lambda e: (e[0], not e[2]))
+        since, a = self.span(locale)
+        def unique(l):
+            out, seen = [], set()
+            for e in l:
+                if (e[0], e[3]) not in seen:
+                    seen.add((e[0], e[3]))
+                    out.append(e)
+            return sorted(out, key=lambda e: (e[0], not e[2]))
+        self.own = unique([e for name, s in sources for e in events_ics(self.read(s), name, since, a, locale)])
+        self.events = unique(self.own + events_since_json(others, locale))
 
     @staticmethod
     def when(e, today):
@@ -417,19 +439,41 @@ class Calendar:
         g, h = self.when(upcoming, today)
         return ("calendar_month", str(n), "Calendar", f"{g} · {upcoming[3]}" if upcoming[2] else f"{g} {h} · {upcoming[3]}", "f87171")
 
-    def window(self, key):
+    def window(self, key, view=None):
+        """The month (DY grid, days with events marked), the chosen day's events, then the next ones.
+        view: (year, month, day) chosen on the box; None = today."""
+        import calendar
         now_ = datetime.now().astimezone()
         today = now_.date()
-        r = [("DET", key, "Calendar", "", "", f"{len(self.events)} events in 14 days", "f87171"), ("DT", "Next")]
-        day_before = None
-        for e in [e for e in self.events if e[1] > now_][:60]:
-            g, h = self.when(e, today)
-            if g != day_before:
-                r.append(("DS", g))
-                day_before = g
-            r.append(("DR", h, f"{e[3]} · {e[5]}" if e[5] else e[3]))
-        if day_before is None:
-            r.append(("DN", "Nothing planned in the next 14 days"))
+        y, m, d = view or (today.year, today.month, today.day)
+        first, nd = calendar.monthrange(y, m)
+        counts, per_day = [0] * nd, [[] for _ in range(nd)]
+        for e in self.events:
+            g, end = e[0].date(), (e[1] - timedelta(seconds=1)).date()
+            while g <= end:
+                if g.year == y and g.month == m:
+                    counts[g.day - 1] += 1
+                    per_day[g.day - 1].append(e)
+                g += timedelta(days=1)
+                if g.year * 12 + g.month > y * 12 + m:
+                    break
+        # in each day's box, like a desktop calendar: all-day first, then by time; at most 3 (the box shows +N)
+        cut = lambda s: re.sub(r"[|~]", " ", s)[:28]
+        chips = "~".join(f"{i + 1}|{int(e[2])}|{'' if e[2] else e[0].strftime('%H:%M')}|{self.colour(e[5] or '')}|{cut(e[3])}"
+                         for i, l in enumerate(per_day) for e in sorted(l, key=lambda e: (not e[2], e[0]))[:3])
+        soon = sum(1 for e in self.events if now_ < e[1] and e[0].date() <= today + timedelta(days=14))
+        r = [("DET", key, "Calendar", "", "", f"{soon} events in the next 14 days", "f87171"),
+             ("DY", y, m, first, nd, ",".join(map(str, counts)), today.day if (today.year, today.month) == (y, m) else 0, d if d <= nd else 0, chips)]
+        chosen = date(y, m, min(d, nd))
+        day = [e for e in self.events if e[0].date() <= chosen <= (e[1] - timedelta(seconds=1)).date()]
+        r.append(("DS", "Today" if chosen == today else "Tomorrow" if chosen == today + timedelta(days=1) else f"{DAYS[chosen.weekday()]} {chosen.day}"))
+        r += [("DR", "all day" if e[2] else e[0].strftime("%H:%M"), f"{e[3]} · {e[5]}" if e[5] else e[3]) for e in day] or [("DN", "Nothing planned")]
+        nxt = [e for e in self.events if e[1] > now_ and e[0].date() > chosen][:8]
+        if nxt:
+            r.append(("DS", "Coming up"))
+            for e in nxt:
+                g, h = self.when(e, today)
+                r.append(("DR", f"{g} {h}" if not e[2] else g, f"{e[3]} · {e[5]}" if e[5] else e[3]))
         return r
 
 

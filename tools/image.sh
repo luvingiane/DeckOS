@@ -16,6 +16,7 @@ D=$K/arch/riscv/boot/dts/allwinner
 grep -q f133-carplay "$D/Makefile" || echo 'dtb-$(CONFIG_ARCH_SUNXI) += sun20i-f133-carplay.dtb' >> "$D/Makefile"
 # kernel changes
 git -C "$K" apply --reverse --check "$HERE/box/kernel.patch" 2>/dev/null || git -C "$K" apply "$HERE/box/kernel.patch"
+git -C "$K" apply --reverse --check "$HERE/box/kernel-audio.patch" 2>/dev/null || git -C "$K" apply "$HERE/box/kernel-audio.patch"   # the codec needs the generic DMA PCM
 # initramfs
 {
 	for d in dev proc sys tmp bin sbin etc root usr usr/bin usr/sbin lib lib/firmware; do echo "dir /$d 755 0 0"; done

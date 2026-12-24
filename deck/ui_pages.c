@@ -262,7 +262,7 @@ static void fill_server(void)
 		if (g->cpu > 0 && cpu == 0) snprintf(v, sizeof v, "<1%%"); else snprintf(v, sizeof v, "%d%%", cpu);
 		size(m, 0, "CPU", v, cpu, C_OK);
 		snprintf(v, sizeof v, g->mem >= 1024 ? "%.1f GB" : "%.0f MB", g->mem >= 1024 ? g->mem / 1024.0 : (double)g->mem);
-		size(m, 140, "Memoria", v, g->maxmem ? g->mem * 100 / g->maxmem : -1, 0x38BDF8);
+		size(m, 140, "Memory", v, g->maxmem ? g->mem * 100 / g->maxmem : -1, 0x38BDF8);
 		if (g->disk >= 0) { snprintf(v, sizeof v, "%d%%", g->disk); size(m, 280, "Disk", v, g->disk, 0xA78BFA); }
 		else size(m, 280, "Core", (snprintf(v, sizeof v, "%d", g->ncpu), v), -1, 0);
 	}
@@ -300,16 +300,16 @@ static void fill_pc(void)
 		l = row1(t, &f_r16, C_TXT2, 340);
 		lv_label_set_text(l, s);
 		lv_obj_set_pos(l, 56, 26);
-		if (!p->alive) continue;
-		lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);         /* off: its card says when it was seen, and Turn on */
 		lv_obj_add_event_cb(t, su_pc, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+		if (!p->alive) continue;
 		lv_obj_t *m = base(t);
 		lv_obj_set_size(m, 403, 48);
 		lv_obj_set_pos(m, 0, 86);
 		snprintf(s, sizeof s, "%d%%", p->cpu);
 		size(m, 0, "CPU", s, p->cpu, C_OK);
 		snprintf(s, sizeof s, "%.1f GB", p->mem / 1024.0);
-		size(m, 140, "Memoria", s, p->maxmem ? p->mem * 100 / p->maxmem : -1, 0x38BDF8);
+		size(m, 140, "Memory", s, p->maxmem ? p->mem * 100 / p->maxmem : -1, 0x38BDF8);
 		if (p->batt >= 0) { snprintf(s, sizeof s, "%d%%", p->batt); size(m, 280, "Battery", s, p->batt, p->batt < 15 ? C_KO : C_OK); }
 		else if (p->temp >= 0) { snprintf(s, sizeof s, "%d °C", p->temp); size(m, 280, "Temperature", s, p->temp, C_AMBER); }
 		else { snprintf(s, sizeof s, "%d%%", p->disk); size(m, 280, "Disk", s, p->disk, 0xA78BFA); }

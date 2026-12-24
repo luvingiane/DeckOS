@@ -37,6 +37,101 @@ def key(url):
     return hashlib.sha1(url.encode()).hexdigest()[:12]
 
 
+class BoxStream:
+    """The episode on the box's speaker: ffmpeg decodes it to 48 kHz 16-bit stereo and the box, told the port in the
+    snapshot (box_audio), connects and plays it (deck/box_audio.h). TCP keeps ffmpeg at the box's pace. Pause and seek
+    restart ffmpeg at the right second. Looks like a process and understands podcast.py's mpv commands, like win.Player."""
+    BYTES_S = 48000 * 4
+
+    def __init__(self, url, since, port):
+        self.url, self.base, self.sent, self.paused, self.finished = url, float(since), 0, False, None
+        self.port, self.ff, self.conn, self.lock = port, None, None, threading.Lock()
+        self.srv = socket.create_server(("", port))
+        self.srv.settimeout(1)
+        self._start()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _start(self):
+        self.ff = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", str(int(self.base)), "-i", self.url,
+                                    "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "-"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.sent = 0
+
+    def _stop_ff(self):
+        if self.ff and self.ff.poll() is None:
+            self.ff.kill()
+        if self.ff:
+            self.ff.wait()
+
+    def _serve(self):
+        while self.finished is None:
+            if self.conn is None:
+                try:
+                    c, _ = self.srv.accept()
+                except OSError:
+                    continue
+                c.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32768)    # little ahead of the box: the position stays true
+                self.conn = c
+            with self.lock:
+                ff = None if self.paused else self.ff
+            data = ff.stdout.read(4096) if ff else None
+            if ff and not data:
+                if ff is self.ff and ff.poll() is not None and ff.returncode == 0 and not self.paused:
+                    self.finished = 0                      # the episode is over
+                continue
+            if not data:
+                time.sleep(0.1)
+                continue
+            try:
+                self.conn.sendall(data)
+                self.sent += len(data)
+            except OSError:                                # the box went away: it reconnects, from where it was
+                self.conn.close()
+                self.conn = None
+                with self.lock:
+                    self.base = self.position()
+                    self._stop_ff()
+                    self._start()
+        self._close()
+
+    def _close(self):
+        for x in (self.conn, self.srv):
+            try:
+                x and x.close()
+            except OSError:
+                pass
+        self._stop_ff()
+
+    def position(self):
+        return self.base + self.sent / self.BYTES_S
+
+    def poll(self):
+        return self.finished
+
+    def terminate(self):
+        self.finished = 0
+        self._close()
+
+    def ipc(self, what, *d):
+        if what == "get_property":
+            return {"time-pos": self.position(), "duration": None, "pause": self.paused}[d[0]]
+        with self.lock:
+            if what == "seek":
+                self.base = max(0, self.position() + d[0])
+            elif what == "cycle":
+                self.paused = not self.paused
+                self.base = self.position()
+                if self.paused:
+                    self._stop_ff()
+                    self.ff = None
+                    self.sent = 0
+                    return
+            else:
+                return
+            self._stop_ff()
+            self._start()
+
+
 class Podcast:
     def __init__(self, file_points, log=print):
         self.file, self.log = Path(file_points), log
@@ -46,6 +141,7 @@ class Podcast:
         self.sock = str(Path(file_points).with_suffix(".sock"))
         self.external = []     # Windows: the subscriptions come from the hub
         self.lock = threading.Lock()
+        self.box_port = 0      # >0: the episodes play on the box's speaker, from this port (BoxStream)
         try:
             self.points = json.loads(self.file.read_text())
         except (OSError, ValueError):
@@ -108,7 +204,7 @@ class Podcast:
 
     # ------------------------------------------------------------ playback
     def _ipc(self, *cmd):
-        if sys.platform == "win32":          # no mpv: the Windows player (win.Player)
+        if sys.platform == "win32" or isinstance(self.proc, BoxStream):   # no mpv: the Windows player or the box
             return self.proc.ipc(*cmd)
         s = socket.socket(socket.AF_UNIX)
         s.settimeout(1)
@@ -131,6 +227,11 @@ class Podcast:
             raise ValueError("episode not found")
         self.stop()
         since = int(self.points.get(p["url"], 0))
+        if self.box_port:
+            if not shutil.which("ffmpeg"):
+                raise OSError("ffmpeg is needed")
+            self.proc, self.now, self.in_pause = BoxStream(p["url"], since, self.box_port), p, False
+            return
         if sys.platform == "win32":
             import win
             self.proc, self.now, self.in_pause = win.Player(p["url"], since), p, False
@@ -194,9 +295,9 @@ class Podcast:
         """play_pause; previous and next: 15 s back and 30 forward, like podcast apps."""
         if c == "play_pause":
             self._ipc("cycle", "pause")
-        elif c == "precedente":
+        elif c in ("previous", "precedente"):           # precedente/successivo: boxes older than 2.1
             self._ipc("seek", -15)
-        elif c == "successivo":
+        elif c in ("next", "successivo"):
             self._ipc("seek", 30)
         self.save_point()
 

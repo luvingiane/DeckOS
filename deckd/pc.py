@@ -259,8 +259,8 @@ class Machine:
             self.gpu, self.gpu_read = gpu(), time.monotonic()
         g = self.gpu
         r = [("DET", key, name, "", "", "On", "34d399"), ("DT", "Status"),
-             ("DM", "Processore", f"{s['cpu']}%", s["cpu"]),
-             ("DM", "Memoria", f"{amount(s['mem'])} of {amount(s['maxmem'])}", round(100 * s["mem"] / s["maxmem"]))]
+             ("DM", "Processor", f"{s['cpu']}%", s["cpu"]),
+             ("DM", "Memory", f"{amount(s['mem'])} of {amount(s['maxmem'])}", round(100 * s["mem"] / s["maxmem"]))]
         if s["temp"] >= 0:
             r.append(("DM", "Temperature", f"{s['temp']} °C", s["temp"]))
         if s["batt"] >= 0:
@@ -268,7 +268,7 @@ class Machine:
         if g:
             r += [("DM", g["name"], f"{g['use']}%", g["use"])]
             if g["maxmem"]:
-                r.append(("DM", "Memoria video", f"{amount(g['mem'])} of {amount(g['maxmem'])}", round(100 * g["mem"] / g["maxmem"])))
+                r.append(("DM", "Video memory", f"{amount(g['mem'])} of {amount(g['maxmem'])}", round(100 * g["mem"] / g["maxmem"])))
             if g["temp"] >= 0:
                 r.append(("DM", "GPU temperature", f"{g['temp']} °C" + (f" · {g['watt']} W" if g["watt"] >= 0 else ""), g["temp"]))
         r += [("DS", "Disks")] + [("DM", n, f"{p}% · {amount(mb)} liberi", p) for n, p, mb in disks()[:9]]

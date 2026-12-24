@@ -37,6 +37,7 @@ import app_web
 import performance
 import widget
 import games
+import box_speaker
 import screens
 import podcast
 import video
@@ -72,7 +73,7 @@ except ImportError:
     images = None
 
 
-class SenzaDesktop:
+class NoDesktop:
     """In place of windows, Discord, players and spectrum where there is no desktop: all empty, every action does nothing."""
     listing, proc = [], None
 
@@ -125,6 +126,17 @@ CONFIG_BASE = {
     "app_extra": [],        # other apps: {"id": ..., "name": ..., "start": [...], "process": ...}
     "loading_automatic": True,
 }
+
+
+def src_key(sources):
+    """Image key from local files (their bytes) or addresses (the address: the bytes are downloaded only if missing)."""
+    return images.key("", b"".join(p.encode() if p.startswith("http") else Path(p).read_bytes() for p in sources))
+
+
+def src_image(p):
+    from PIL import Image
+    import io
+    return Image.open(io.BytesIO(images.read_url(p) or b"") if p.startswith("http") else p)
 
 
 def load_config():
@@ -224,7 +236,7 @@ class Deck(Home):
             self.windows = windows.Windows(self.poke)
             self.voice = voice.Discord(self.poke)
         else:
-            self.players = self.spectrum = self.windows = self.voice = SenzaDesktop()
+            self.players = self.spectrum = self.windows = self.voice = NoDesktop()
             if "media" in globals():   # no desktop but with the libraries: the AirPlay receiver on the system bus
                 # usually on the system bus; if shairport runs as a user service, on the session one
                 for system in (True, False):
@@ -257,6 +269,9 @@ class Deck(Home):
         self.messages = widget.Messages(self.c["messages"], CONF_DIR / "messages.json")
         self.logos_wid, self.games_lib = {}, []
         self.podcast = podcast.Podcast(CONF_DIR / "podcast.json", log)
+        # the box's speaker as an output of this PC (PipeWire): same port as the episodes, which here play through it
+        self.speaker = box_speaker.Speaker(self.c.get("port_box", PORT) + 2, log) if SCREEN and not WIN and shutil.which("parec") else None
+        self.speaker_t = 0
         self.writes = set()     # for every connected box: send a row
         self.game, self.game_read = None, -9.0
         self.choice = {}           # app -> window chosen by the deck
@@ -302,7 +317,18 @@ class Deck(Home):
             self.logs.update()
             v["ai"] = self.logs.rows()
         v["panel"] = self.addresses_own()
+        if SCREEN:
+            v["mac"] = self.__dict__.setdefault("mac", link.mac_address())
         v["podcast"] = self.podcast.subscriptions() if podcast.DB.exists() else ""   # for the Windows deckd, which has no GNOME Podcasts
+        if SCREEN and time.monotonic() - getattr(self, "lib_read", -1e9) > 600:   # the Steam library, for the hub (PC off: Games still there)
+            self.lib_read, lib = time.monotonic(), [{k: g[k] for k in ("id", "name", "minutes", "last", "shortcut")} for g in games.library()[:80]]
+            if lib and lib != getattr(self, "lib_sent", None):
+                v["games"], self.lib_sent = lib, lib
+        own = widget.events_json(self.calendar.own)      # this PC's calendars, for the hub to keep (only when they change)
+        h = hashlib.sha1(json.dumps(own).encode()).hexdigest()
+        if own and (h != getattr(self, "cal_sent", "") or time.monotonic() - getattr(self, "cal_sent_t", -1e9) > 1800):
+            v["calendar"] = own
+            self.cal_sent_pending = h
         if self.hub.state == "connected":
             self.hub.loop.call_soon_threadsafe(self.hub.send, v)
             if time.monotonic() - getattr(self, "box_aligned", -1e9) > 30:
@@ -310,6 +336,8 @@ class Deck(Home):
                 self.align_box()
             if "ai" in v:
                 self.ai_sent = time.monotonic()
+            if "calendar" in v:
+                self.cal_sent, self.cal_sent_t = self.cal_sent_pending, time.monotonic()
         else:
             self.ai_sent = 0
 
@@ -317,7 +345,7 @@ class Deck(Home):
         """Command from another computer through the hub: only these actions."""
         if act == "pc_fn":              # only what its card has just offered
             return self.function(id_) if self.offers.get(id_, ("",))[0] == "pc" else "Reopen the window and try again"
-        if act == "media" and not isinstance(self.players, SenzaDesktop):
+        if act == "media" and not isinstance(self.players, NoDesktop):
             e = self.podcast.command(id_) if self.s.get("player") == "Podcast" and self.podcast.active() else self.players.command(id_)   # always this machine's player: never bounced to a third computer
             time.sleep(0.3)
             self.media()
@@ -397,8 +425,13 @@ class Deck(Home):
         if rc == 0 and "Volume:" in out:
             self.s["volume"] = round(float(out.split()[1]) * 100)
             self.s["mute"] = 1 if "MUTED" in out else 0
+        if self.speaker and time.monotonic() - self.speaker_t > 60:
+            self.speaker_t = time.monotonic()
+            self.speaker.ensure()
         rc, out = run(["pactl", "-f", "json", "list", "sinks"], 4)
         _, pred = run(["pactl", "get-default-sink"], 3)
+        if self.speaker:
+            self.speaker.update(pred.strip())
         if rc == 0:
             pred = pred.strip()
             outputs = []
@@ -427,7 +460,7 @@ class Deck(Home):
         return self.art_sent[1]
 
     def pip_open(self):
-        return any(w["pip"] and not w["minimized"] for w in getattr(self, "windows", SenzaDesktop()).listing or [])
+        return any(w["pip"] and not w["minimized"] for w in getattr(self, "windows", NoDesktop()).listing or [])
 
     def name_player(self, name):
         """As the box sees it: AirPlay also says where it plays."""
@@ -457,8 +490,8 @@ class Deck(Home):
 
     def players_home(self):
         """For the box's list: the players here and the AirPlay sessions playing on the other computers."""
-        att = f"pc:{self.remoto}" if self.remoto else f"loc:{self.players.chosen}" if not isinstance(self.players, SenzaDesktop) else ""
-        t = [] if isinstance(self.players, SenzaDesktop) else \
+        att = f"pc:{self.remoto}" if self.remoto else f"loc:{self.players.chosen}" if not isinstance(self.players, NoDesktop) else ""
+        t = [] if isinstance(self.players, NoDesktop) else \
             [{"k": f"loc:{x['bus']}", "name": self.name_player(x["name"]), "title": x["title"], "artist": x["artist"], "plays": x["plays"]}
              for x in self.players.listing()]
         mine = self.hub.io["id"] if self.hub.state == "connected" else None
@@ -479,14 +512,14 @@ class Deck(Home):
         return unique[:8]
 
     def media(self):
-        locale = not isinstance(self.players, SenzaDesktop)
+        locale = not isinstance(self.players, NoDesktop)
         if locale and self.players.detach_stopped(self.c.get("airplay_s", 900)):
             log("AirPlay session stopped for too long: detached")
         sc = self.player_chosen
         if locale:
             self.players.force = sc[4:] if sc.startswith("loc:") else None
         a = self.players.current() if locale else None
-        pod = self.podcast.state() if locale else None      # the episode in progress is a player like the others
+        pod = self.podcast.state() if locale or self.on_box() else None      # the episode in progress is a player like the others
         if pod and (pod["plays"] or not (a and a["plays"])):
             a = pod
         self.remoto = None
@@ -746,7 +779,10 @@ class Deck(Home):
         if act == "window_touch":             # touches on the window watched full screen ("Watch on the deck")
             return self.touch_window(id_, val)
         log("command", act, id_, val)
-        if WIN and act in ("volume", "mute"):
+        if act in ("volume", "mute") and self.on_box():     # the episode plays on the box: its volume, in software
+            self.c["box_volume"] = max(0, min(100, int(val))) if act == "volume" else 0
+            save_config(self.c)
+        elif WIN and act in ("volume", "mute"):
             try:
                 self.volume_win.set_to(val) if act == "volume" else self.volume_win.mute()
             except Exception as e:
@@ -755,7 +791,7 @@ class Deck(Home):
             run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{max(0, min(100, int(val))) / 100:.2f}"])
         elif act == "mute":
             run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
-        elif act == "media" and id_ in ("play_pause", "precedente", "successivo", "mixed", "repeat"):
+        elif act == "media" and id_ in ("play_pause", "previous", "next", "precedente", "successivo", "mixed", "repeat"):
             if self.remoto:   # the session is on another computer: it takes care of it, through the hub
                 e = self.hub.ask(t="cmd", a=self.remoto, act="media", id=id_, val="").get("e")
                 if not e:   # commanded from here: it stays in the panel even when paused
@@ -767,7 +803,11 @@ class Deck(Home):
                 return self.podcast.command(id_)
             return self.players.command(id_)
         elif act == "podcast_play":
+            self.podcast.box_port = self.podcast_port()
             self.podcast.plays(id_)
+        elif act == "podcast_where":           # PC with a desktop: the episodes on the PC (mpv) or on the box's speaker
+            self.c["podcast_box"] = not self.c.get("podcast_box", False)
+            save_config(self.c)
         elif act == "podcast_stop":
             self.podcast.stop()
         elif act == "player" and any(x["k"] == id_ for x in self.players_home()):
@@ -829,6 +869,18 @@ class Deck(Home):
             else:
                 self.c["names_outputs"].pop(id_, None)
             save_config(self.c)
+        elif act == "pc_wake":
+            try:
+                return self.hub.ask(t="wake", id=id_).get("e")
+            except OSError as e:
+                return str(e)
+        elif act == "cal":              # the calendar's month view: "YYYY-MM" (another month) or "YYYY-MM-DD" (a day)
+            m = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", id_)
+            if not m or not 1 <= int(m.group(2)) <= 12:
+                return "Invalid date"
+            y, mo = int(m.group(1)), int(m.group(2))
+            today = time.localtime()
+            self.cal_view = (y, mo, int(m.group(3)) if m.group(3) else (today.tm_mday if (y, mo) == (today.tm_year, today.tm_mon) else 1))
         elif act == "home":             # a Home tile: which one (0-23) and what it shows; "" = empty (the box shows +)
             if not id_.isdigit() or int(id_) >= HOME_MAX or not re.fullmatch(r"[^\s|]{0,90}", val):
                 return "Invalid tile"
@@ -878,7 +930,7 @@ class Deck(Home):
             a, _, k = id_.partition(":")
             return self.function(k) if a == self.hub.io["id"] else self.hub.ask(t="cmd", a=a, act="pc_fn", id=k, val="1").get("e")
         elif act == "app_fn":
-            return self.function(id_)
+            return self.function(id_, val)
         elif act == "game_start" and id_.isdigit():   # from the Games page: Steam starts it (shortcuts have a 64-bit id)
             g = next((x for x in self.games_lib if x["id"] == id_), None)
             if not g:
@@ -976,6 +1028,7 @@ class Deck(Home):
                 sources += [(c["name"], c["ics"]) for c in ev] + [(n, p) for n, p in widget.sources_kde() if p.startswith(("http", "webcal"))
                                                                 and not any(c["url"] and widget.KdeMirror._norm(c["url"]) == widget.KdeMirror._norm(p) for c in ev)]
                 self.kde_mirror.update(ev)
+                self.calendar.colors.update({c["name"]: c["color"] for c in ev if c["color"]})
             except Exception as e:             # no evolution-data-server: KDE's own files, as before
                 log("GNOME calendars:", e)
                 sources += widget.sources_kde()
@@ -1034,7 +1087,7 @@ class Deck(Home):
         if resto.startswith("weather-") and resto in self.weather.ids():
             return self.weather.window(key, self.weather.ids()[resto])
         if resto == "calendar":
-            return self.calendar.window(key)
+            return self.calendar.window(key, getattr(self, "cal_view", None))
         if resto in self.c["messages"]:
             r = self.messages.window(key, resto)
             r[0] = (*r[0], self.logo_wid(resto))
@@ -1052,15 +1105,15 @@ class Deck(Home):
             return ""
         try:
             sources = [g["poster"]] if g["poster"] else [g["wide"], g["logo"]]
-            k = "k" + images.key("", b"".join(Path(p).read_bytes() for p in sources))
+            k = "k" + src_key(sources)
             if k not in self.img:
                 from PIL import Image, ImageOps, ImageFilter, ImageEnhance
                 if g["poster"]:
-                    im = ImageOps.fit(Image.open(g["poster"]).convert("RGBA"), (132, 198), Image.LANCZOS)
+                    im = ImageOps.fit(src_image(g["poster"]).convert("RGBA"), (132, 198), Image.LANCZOS)
                 else:
-                    im = ImageOps.fit(Image.open(g["wide"]).convert("RGBA"), (132, 198), Image.LANCZOS, centering=(1, 0.5))
+                    im = ImageOps.fit(src_image(g["wide"]).convert("RGBA"), (132, 198), Image.LANCZOS, centering=(1, 0.5))
                     im = ImageEnhance.Brightness(im.filter(ImageFilter.GaussianBlur(4))).enhance(0.55)
-                    lg = Image.open(g["logo"]).convert("RGBA")
+                    lg = src_image(g["logo"]).convert("RGBA")
                     lg = lg.crop(lg.getchannel("A").getbbox() or (0, 0, *lg.size))
                     lg.thumbnail((116, 120), Image.LANCZOS)
                     im.alpha_composite(lg, ((132 - lg.width) // 2, (198 - lg.height) // 2))
@@ -1072,7 +1125,7 @@ class Deck(Home):
 
     def window_games(self, key, resto):
         if time.monotonic() - getattr(self, "games_read", -1e9) > 60:
-            self.games_lib, self.games_read = games.library(), time.monotonic()
+            self.games_lib, self.games_read = games.library() or games.from_hub((self.casa_hub() or {}).get("games", [])), time.monotonic()
         runs = (self.game or {}).get("id")
         if key == "games:":
             lib = self.games_lib[:30]          # images cost memory on the box: the 30 played last
@@ -1094,7 +1147,7 @@ class Deck(Home):
             r.append(("DW", band))
         r += [("DK", "sports_esports", "Hours played", games.hours(g["minutes"])), ("DK", "event", "Last session", games.when(g["last"]))]
         friends = (self.casa_hub() or {}).get("friends", {}).get(g["id"], [])
-        r.append(("DK", "chat", "Friends in game", steam.listing(friends) if friends else "nessuno"))
+        r.append(("DK", "chat", "Friends in game", steam.listing(friends) if friends else "nobody"))
         if not g["shortcut"]:
             ob = self.achievements(g["id"])
             if ob:
@@ -1128,16 +1181,16 @@ class Deck(Home):
             return ""
         try:
             sources = [g["wide"]] + ([g["logo"]] if g["logo"] else [])
-            k = "b" + images.key("", b"".join(Path(p).read_bytes() for p in sources))
+            k = "b" + src_key(sources)
             if k not in self.img:
                 import numpy as np
                 from PIL import Image, ImageOps
-                im = ImageOps.fit(Image.open(g["wide"]).convert("RGBA"), (852, 220), Image.LANCZOS, centering=(1, 0.4))
+                im = ImageOps.fit(src_image(g["wide"]).convert("RGBA"), (852, 220), Image.LANCZOS, centering=(1, 0.4))
                 a = np.asarray(im).astype(np.float32)
                 a[..., :3] *= np.interp(np.arange(852), [0, 380, 852], [0.25, 0.75, 1])[None, :, None]   # dark on the left: the logo goes there
                 im = Image.fromarray(a.astype(np.uint8), "RGBA")
                 if g["logo"]:
-                    lg = Image.open(g["logo"]).convert("RGBA")
+                    lg = src_image(g["logo"]).convert("RGBA")
                     lg = lg.crop(lg.getchannel("A").getbbox() or (0, 0, *lg.size))
                     lg.thumbnail((340, 170), Image.LANCZOS)
                     im.alpha_composite(lg, (28, (220 - lg.height) // 2))
@@ -1170,6 +1223,18 @@ class Deck(Home):
                 return ""
         return k
 
+    def podcast_port(self):
+        """The port the box plays episodes from (BoxStream), 0 = here with mpv: on the box where there is no desktop or mpv,
+        and on the PC when chosen."""
+        port = self.c.get("port_box", PORT) + 2
+        if WIN:                    # no virtual output on Windows: the episodes go to the box only when chosen
+            return port if self.c.get("podcast_box", False) else 0
+        # Linux with a desktop: mpv, and the box through the "Deck speaker" output (box_speaker.py)
+        return 0 if not isinstance(self.players, NoDesktop) and shutil.which("mpv") else port
+
+    def on_box(self):
+        return isinstance(self.podcast.proc, podcast.BoxStream) and self.podcast.active()
+
     def window_podcast(self, key, resto):
         """podcast: the subscriptions (and what is playing, and the episodes started); pod:<id>: a podcast's episodes."""
         if not podcast.DB.exists():              # Windows: the subscriptions published by the Linux deckd, kept by the hub
@@ -1182,6 +1247,10 @@ class Deck(Home):
             now = self.podcast.now if self.podcast.active() else None
             if now:
                 r += [("DS", "Listening"), ("DL", "podcast_stop", "", now["title"], now["show"], "close")]
+            if WIN:
+                box = self.c.get("podcast_box", False)
+                r += [("DS", "Play on"), ("DL", "podcast_where", "", "Deck speaker" if box else "This computer",
+                                           "next episode" if now else "", "speaker" if box else "computer")]
             started = [p for s in show for p in self.podcast.episodes(s) if p["url"] in self.podcast.points and (not now or p["url"] != now["url"])]
             if started:
                 r.append(("DS", "Continue"))
@@ -1267,9 +1336,15 @@ class Deck(Home):
         """A computer's card. For another one it asks the hub, which asks it; the commands carry its id."""
         mine = self.hub.io["id"]
         a = key[3:]
+        d = next((d for d in (self.casa_hub() or {}).get("devices", []) if d["id"] == a), None)
+        if a != mine and d and not d.get("alive"):      # off: when it was last seen, and Turn on if it told its address
+            r = [("DET", key, d["name"], "", "", "Off", "94a3b8", self.brand(d["state"])),
+                 ("DR", "Last seen", time.strftime("%d/%m %H:%M", time.localtime(d["last"])) if d.get("last") else "never")]
+            if d["state"].get("mac"):
+                r.append(("DB", "pc_wake", a, "Turn on", "power_settings_new", "34d399", 1, "", ""))
+            return r
         if a != mine:
             m = self.hub.ask(t="window", k=key)
-            d = next((d for d in (self.casa_hub() or {}).get("devices", []) if d["id"] == a), None)
             suo = next((x[2] for x in m.get("v") or [] if x[0] == "DET"), "")
             for x in m.get("v") or []:
                 if x[0] == "DB" and d and suo:
@@ -1323,7 +1398,10 @@ class Deck(Home):
 
     def window_app(self, id_):
         if id_ == "gta" and self.gta:
-            return self.gta.rows(f"app:{id_}", lambda op, *d: self.offer("gta", op, *d), self.machine)
+            self.gta.put_img = self.put_img
+            r = self.gta.rows(f"app:{id_}", lambda op, *d: self.offer("gta", op, *d), self.machine)
+            self.img_win = [self.gta.view[0]] if self.gta.view else []     # the map image, composed by rows()
+            return r
         a = self.app_note(id_)
         if not a:
             raise ValueError(id_)
@@ -1393,8 +1471,10 @@ class Deck(Home):
             return functions.games_steam()
         return [(g["name"], int(g["id"]) << 32 | 0x02000000 if g["shortcut"] else g["id"]) for g in games.library()[:8] if g["last"]]
 
-    def function(self, k):
+    def function(self, k, val=""):
         what, d = self.offers.get(k, (None, ()))
+        if d and d[-1] == "" and val:           # an offer waiting for the box's value (the point tapped on the GTA map)
+            d = (*d[:-1], val)
         if what == "voice":
             return self.voice.command(*d)
         if what == "pc":
@@ -1455,6 +1535,9 @@ class Deck(Home):
                  if video.capture_present() and not self.remoto and self.player != "AirPlay" else "",
                  ai_conf=int(bool(self.c["hub"].get("fingerprint"))),
                  pip_si=int(bool(self.s.get("video") and video.program("casa-pip") and self.windows.del_video(self.s["title"]))),
+                 **({"volume": self.c.get("box_volume", 70), "mute": int(not self.c.get("box_volume", 70))} if self.on_box() else {}),
+                 box_audio=self.podcast.box_port if self.on_box() and not self.podcast.proc.paused else self.speaker.port if self.speaker and self.speaker.live() else 0,
+                 box_volume=100 if self.speaker and self.speaker.live() else self.c.get("box_volume", 70),     # the Deck speaker output: the PC's volume
                  output=active, art=self.art["art"], background=sf, glass=glass, background_fixed=(self.fixed or {}).get("background", ""),
                  glass_fixed=(self.fixed or {}).get("glass", ""), home="|".join(self.c["home"][:HOME_MAX]), home_layout={"2x2": "2x4"}.get(self.c.get("home_layout"), self.c.get("home_layout", "row")), pause_s=self.c.get("pause_s", 600), airplay_s=self.c.get("airplay_s", 900), glass_mode=self.c.get("glass_mode", "ovunque"), background_si=int(bool(self.c.get("background_si", True))), desktop=int(SCREEN), clock=self.c.get("clock", "center"), dock_hidden=",".join(self.c.get("dock_hidden", [])), accent=f"{accent:06x}")
         v = self.voice.state
@@ -1740,6 +1823,20 @@ class Deck(Home):
                             sent.add(ki)
                         w.write(("\n".join("\t".join(clean(x) for x in t) for t in rows) + "\nDF\t" + k + "\n").encode())
                         await w.drain()
+                live = k == "app:gta" and self.gta and self.gta.view
+                until = time.monotonic() + 3
+                while live and opened["k"] == k and not opened["ev"].is_set() and time.monotonic() < until:
+                    row = self.gta.map_pos()
+                    if row is None:
+                        break
+                    w.write(row.encode())
+                    await w.drain()
+                    try:
+                        await asyncio.wait_for(opened["ev"].wait(), 0.2)
+                    except asyncio.TimeoutError:
+                        pass
+                if live:
+                    continue
                 try:
                     await asyncio.wait_for(opened["ev"].wait(), 3 if k else None)
                 except asyncio.TimeoutError:

@@ -14,7 +14,8 @@
  *   DK icon name value                          small chip, four per row
  *   DP action id image title below              cover (the game library); action "open": opens detail id
  *   DW image                                    band as wide as the page (852), already sized
- *   DL action id title below icon               full-width row to tap (a podcast's episodes) */
+ *   DL action id title below icon               full-width row to tap (a podcast's episodes)
+ *   DY year month first days counts today sel   month grid (first: 0 = Monday; counts: events per day, comma separated) */
 #define WIN_ENTRIES 320
 #define WIN_POOL 32768
 #define WIN_TAB 12
@@ -93,6 +94,65 @@ static void su_poster(lv_event_t *e)
 	else deck_command(fa(v, 0), fa(v, 1), "1");
 }
 
+/* the month grid (DY): arrows and days send "cal" with the month or the day to show */
+static char cal_ids[44][12];
+static void su_cal(lv_event_t *e) { deck_command("cal", lv_event_get_user_data(e), ""); }
+
+/* the GTA map (DZ): the image moves under a fixed view, MAPPOS moves it and the arrow without redrawing the window */
+static lv_obj_t *map_layer, *map_me, *map_dir;
+static lv_point_precise_t map_line[2];
+static char map_key[24];
+static int map_x = -1, map_y, map_h;
+static void map_place(void)
+{
+	if (!map_layer || map_x < 0) return;
+	lv_obj_set_pos(map_layer, 426 - map_x, 210 - map_y);
+	lv_obj_set_pos(map_me, map_x - 11, map_y - 11);
+	float r = map_h / 10.0f * 3.14159265f / 180.0f;      /* GTA heading: 0 = north, counter-clockwise */
+	map_line[0].x = map_x;
+	map_line[0].y = map_y;
+	map_line[1].x = map_x - 26 * sinf(r);
+	map_line[1].y = map_y - 26 * cosf(r);
+	lv_line_set_points(map_dir, map_line, 2);
+}
+void ui_map_pos(int x, int y, int h)
+{
+	map_x = x;
+	map_y = y;
+	map_h = h;
+	map_place();
+}
+static void su_map_tap(lv_event_t *e)
+{
+	const win_voice_t *v = lv_event_get_user_data(e);
+	lv_point_t p;
+	lv_indev_get_point(lv_indev_active(), &p);
+	lv_area_t a;
+	lv_obj_get_coords(map_layer, &a);
+	char xy[32], tok[48];
+	snprintf(xy, sizeof xy, "%d %d", (int)(p.x - a.x1), (int)(p.y - a.y1));
+	const char *s = fa(v, 7), *bar = strchr(s, '|');       /* "zoom-|dest|nodest" */
+	if (!bar) return;
+	snprintf(tok, sizeof tok, "%.*s", (int)strcspn(bar + 1, "|"), bar + 1);
+	deck_command("app_fn", tok, xy);
+}
+static void su_map_btn(lv_event_t *e) { deck_command("app_fn", lv_event_get_user_data(e), "1"); }
+static char map_tok[3][16];
+static lv_obj_t *map_button(lv_obj_t *o, const char *icon, int y, const char *tok, int k)
+{
+	snprintf(map_tok[k], sizeof map_tok[k], "%s", tok);
+	lv_obj_t *b = base(o);
+	lv_obj_set_size(b, 56, 56);
+	lv_obj_set_style_radius(b, 28, 0);
+	lv_obj_set_style_bg_color(b, C(0x0F1A2A), 0);
+	lv_obj_set_style_bg_opa(b, LV_OPA_80, 0);
+	lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -14, y);
+	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(b, su_map_btn, LV_EVENT_CLICKED, map_tok[k]);
+	lv_obj_center(label(b, &i_28, C_TXT, icon));
+	return b;
+}
+
 static void su_action(lv_event_t *e)
 {
 	const win_voice_t *v = lv_event_get_user_data(e);
@@ -111,6 +171,7 @@ static void win_show(void)
 	lv_obj_clean(win_foot);
 	lv_obj_t *strip = NULL, *days = NULL;     /* consecutive DO and DG entries end up in the same tab */
 	win_missing = 0;
+	map_layer = NULL;
 	for (int i = 0; i < win.n; i++) {
 		const win_voice_t *v = &win.v[i];
 		lv_obj_t *o, *l;
@@ -126,7 +187,7 @@ static void win_show(void)
 				if (d) { lv_obj_set_size(detail_img, LV_SIZE_CONTENT, LV_SIZE_CONTENT); int h = img_within(detail_img, d, 44, 44); lv_obj_set_y(detail_img, 16 + (44 - h) / 2); }
 				if (before != detail_logo || d) update_nav();
 			} else if (d) img_side(lv_image_create(win_head), d, 48);
-			if (win_page) { snprintf(detail_title, sizeof detail_title, "%s", fa(v, 1)); text_raw(title, detail_title); }   /* the title is the page's */
+			if (win_page) { snprintf(detail_title, sizeof detail_title, "%s", T(fa(v, 1))); text_raw(title, detail_title); }   /* the title is the page's */
 			else label(win_head, &f_s26, C_TXT, fa(v, 1));
 			label(win_head, &f_r20, C_TXT2, fa(v, 2));
 			if (fa(v, 3)[0]) pill(win_head, 0xC4B5FD, fa(v, 3));
@@ -286,6 +347,102 @@ static void win_show(void)
 			l = row1(o, &f_r14, !strcmp(fa(v, 4), "In game") ? C_OK : C_TXT2, 132);
 			lv_label_set_text(l, fa(v, 4));
 			lv_obj_set_pos(l, 0, ch + 28);
+		} else if (v->t == 'Y') {
+			static const char *MON[] = { "January", "February", "March", "April", "May", "June", "July", "August",
+						     "September", "October", "November", "December" };
+			static const char *WD[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+			int y = atoi(fa(v, 0)), m = atoi(fa(v, 1)), first = atoi(fa(v, 2)), nd = atoi(fa(v, 3)), today = atoi(fa(v, 5)), sel = atoi(fa(v, 6));
+			const char *marks = fa(v, 4);
+			int rows = (first + nd + 6) / 7, CW = 118, CH = 96;
+			o = card(win_body, 852, 84 + rows * CH);
+			lv_obj_set_style_pad_all(o, 12, 0);
+			snprintf(cal_ids[42], sizeof cal_ids[42], "%04d-%02d", m == 1 ? y - 1 : y, m == 1 ? 12 : m - 1);
+			snprintf(cal_ids[43], sizeof cal_ids[43], "%04d-%02d", m == 12 ? y + 1 : y, m == 12 ? 1 : m + 1);
+			for (int k = 0; k < 2; k++) {                  /* previous and next month */
+				lv_obj_t *b = base(o);
+				lv_obj_set_size(b, 56, 44);
+				lv_obj_align(b, k ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, 0, 0);
+				lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+				lv_obj_add_event_cb(b, su_cal, LV_EVENT_CLICKED, cal_ids[42 + k]);
+				lv_obj_center(label(b, &i_28, C_TXT, k ? ICO_CHEVRON_RIGHT : ICO_ARROW_BACK));
+			}
+			l = label(o, &f_s20, C_TXT, "");
+			lv_label_set_text_fmt(l, "%s %d", T(MON[(m + 11) % 12]), y);
+			lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 10);
+			for (int d = 0; d < 7; d++) {
+				l = label(o, &f_r14, C_TXT3, T(WD[d]));
+				lv_obj_set_width(l, CW - 8);
+				lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+				lv_obj_set_pos(l, d * CW, 52);
+			}
+			lv_obj_t *cells[32] = { 0 };
+			int shown[32] = { 0 };
+			for (int d = 1; d <= nd && d <= 31; d++) {      /* the day boxes, like a desktop calendar */
+				int cell = first + d - 1;
+				lv_obj_t *c = base(o);
+				cells[d] = c;
+				lv_obj_set_size(c, CW - 4, CH - 4);
+				lv_obj_set_pos(c, cell % 7 * CW, 76 + cell / 7 * CH);
+				lv_obj_set_style_radius(c, 10, 0);
+				lv_obj_set_style_bg_color(c, C(0xFFFFFF), 0);
+				lv_obj_set_style_bg_opa(c, cell % 7 >= 5 ? 14 : 8, 0);
+				if (d == sel) { lv_obj_add_style(c, &st_acc_bg, 0); lv_obj_set_style_bg_opa(c, 70, 0); }
+				if (d == today) { lv_obj_set_style_border_width(c, 2, 0); lv_obj_set_style_border_color(c, C(acc), 0); }
+				snprintf(cal_ids[d], sizeof cal_ids[d], "%04d-%02d-%02d", y, m, d);
+				lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+				lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+				lv_obj_add_event_cb(c, su_cal, LV_EVENT_CLICKED, cal_ids[d]);
+				l = label(c, &f_s16, d == today ? C_TXT : C_TXT2, "");
+				lv_label_set_text_fmt(l, "%d", d);
+				lv_obj_align(l, LV_ALIGN_TOP_RIGHT, -6, 3);
+			}
+			for (const char *s = fa(v, 7); *s;) {          /* the events: day|all-day|HH:MM|colour|title~... */
+				int d = atoi(s), all = 0;
+				char hm[8] = "", col[8] = "", title[40] = "";
+				sscanf(s, "%*d|%d|%7[^|]|%7[^|]|%39[^~]", &all, hm, col, title);
+				if (!hm[0] || hm[0] == '|') sscanf(s, "%*d|%d||%7[^|]|%39[^~]", &all, col, title), hm[0] = 0;
+				if (d >= 1 && d <= 31 && cells[d] && shown[d] < 3) {
+					lv_obj_t *ch = base(cells[d]);
+					uint32_t cc = strtoul(col, NULL, 16);
+					lv_obj_set_size(ch, CW - 10, 20);
+					lv_obj_set_pos(ch, 3, 24 + shown[d] * 22);
+					lv_obj_set_style_radius(ch, 5, 0);
+					if (all) { lv_obj_set_style_bg_color(ch, C(cc), 0); lv_obj_set_style_bg_opa(ch, 110, 0); }
+					else {
+						lv_obj_t *dot = base(ch);
+						lv_obj_set_size(dot, 6, 6);
+						lv_obj_set_style_radius(dot, 3, 0);
+						lv_obj_set_style_bg_color(dot, C(cc), 0);
+						lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+						lv_obj_align(dot, LV_ALIGN_LEFT_MID, 3, 0);
+					}
+					l = row1(ch, &f_r14, C_TXT, CW - (all ? 18 : 22));
+					lv_label_set_text_fmt(l, "%s%s%s", hm, hm[0] ? " " : "", title);
+					lv_obj_align(l, LV_ALIGN_LEFT_MID, all ? 4 : 12, 0);
+					shown[d]++;
+				}
+				const char *n = strchr(s, '~');
+				if (!n) break;
+				s = n + 1;
+			}
+			const char *q = marks;                          /* more than three: +N */
+			for (int d = 1; d <= nd && d <= 31 && q && *q; d++) {
+				int n = atoi(q);
+				if (n > shown[d] && shown[d]) {
+					l = label(cells[d], &f_r14, C_TXT3, "");
+					lv_label_set_text_fmt(l, "+%d", n - shown[d]);
+					lv_obj_align(l, LV_ALIGN_TOP_LEFT, 6, 4);
+				} else if (n && !shown[d]) {                  /* an old deckd without the titles: a dot */
+					lv_obj_t *dot = base(cells[d]);
+					lv_obj_set_size(dot, 8, 8);
+					lv_obj_set_style_radius(dot, 4, 0);
+					lv_obj_set_style_bg_color(dot, C(0xF87171), 0);
+					lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+					lv_obj_align(dot, LV_ALIGN_BOTTOM_MID, 0, -8);
+				}
+				q = strchr(q, ',');
+				if (q) q++;
+			}
 		} else if (v->t == 'K') {
 			o = card(win_body, 204, 104);
 			lv_obj_set_style_pad_all(o, 16, 0);
@@ -341,6 +498,70 @@ static void win_show(void)
 			lv_obj_align(l, LV_ALIGN_LEFT_MID, ico ? 60 : 18, 0);
 			if (check) { l = label(o, &i_28, C_TXT, ICO_CHECK_CIRCLE); accent_label(l, 1, 0); lv_obj_align(l, LV_ALIGN_RIGHT_MID, -14, 0); }
 			if (on) { lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(o, su_voice, LV_EVENT_CLICKED, (void *)v); }
+		} else if (v->t == 'Z') {
+			const lv_image_dsc_t *im = deck_image(fa(v, 0));
+			win_missing |= !im;
+			o = base(win_body);
+			lv_obj_set_size(o, 852, 420);
+			lv_obj_set_style_radius(o, 18, 0);
+			lv_obj_set_style_clip_corner(o, true, 0);
+			lv_obj_set_style_bg_color(o, C(0x142233), 0);
+			lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+			lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+			lv_obj_add_event_cb(o, su_map_tap, LV_EVENT_CLICKED, (void *)v);
+			map_layer = base(o);
+			lv_obj_set_size(map_layer, 1024, 640);
+			lv_obj_remove_flag(map_layer, LV_OBJ_FLAG_CLICKABLE);
+			if (im) lv_image_set_src(lv_image_create(map_layer), im);
+			for (const char *s = fa(v, 5); *s;) {            /* the points of interest: x,y,colour;... */
+				int px, py;
+				unsigned col;
+				if (sscanf(s, "%d,%d,%x", &px, &py, &col) == 3) {
+					lv_obj_t *d = base(map_layer);
+					lv_obj_set_size(d, 10, 10);
+					lv_obj_set_pos(d, px - 5, py - 5);
+					lv_obj_set_style_radius(d, 5, 0);
+					lv_obj_set_style_bg_color(d, C(col), 0);
+					lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+					lv_obj_set_style_border_color(d, C(0x0B1220), 0);
+					lv_obj_set_style_border_width(d, 1, 0);
+				}
+				const char *n = strchr(s, ';');
+				if (!n) break;
+				s = n + 1;
+			}
+			int dx = -1, dy = -1;
+			if (sscanf(fa(v, 4), "%d,%d", &dx, &dy) == 2 && dx >= 0) {
+				lv_obj_t *d = base(map_layer);
+				lv_obj_set_size(d, 24, 24);
+				lv_obj_set_pos(d, dx - 12, dy - 12);
+				lv_obj_set_style_radius(d, 12, 0);
+				lv_obj_set_style_border_color(d, C(0xF87171), 0);
+				lv_obj_set_style_border_width(d, 4, 0);
+			}
+			map_dir = lv_line_create(map_layer);
+			lv_obj_set_style_line_width(map_dir, 5, 0);
+			lv_obj_set_style_line_color(map_dir, C(0xFFFFFF), 0);
+			lv_obj_set_style_line_rounded(map_dir, true, 0);
+			map_me = base(map_layer);
+			lv_obj_set_size(map_me, 22, 22);
+			lv_obj_set_style_radius(map_me, 11, 0);
+			lv_obj_set_style_bg_color(map_me, C(acc), 0);
+			lv_obj_set_style_bg_opa(map_me, LV_OPA_COVER, 0);
+			lv_obj_set_style_border_color(map_me, C(0xFFFFFF), 0);
+			lv_obj_set_style_border_width(map_me, 3, 0);
+			if (strcmp(map_key, fa(v, 0)) || map_x < 0) {    /* a new image: the player where it was composed */
+				snprintf(map_key, sizeof map_key, "%s", fa(v, 0));
+				map_x = atoi(fa(v, 1));
+				map_y = atoi(fa(v, 2));
+				map_h = atoi(fa(v, 3));
+			}
+			map_place();
+			char z[3][16] = { "", "", "" };               /* zoom-|dest|nodest */
+			sscanf(fa(v, 7), "%15[^|]|%15[^|]|%15s", z[0], z[1], z[2]);
+			map_button(o, ICO_ADD, 14, fa(v, 6), 0);
+			map_button(o, ICO_REMOVE, 80, z[0], 1);
+			if (dx >= 0) map_button(o, ICO_CLOSE, 146, z[2], 2);
 		} else if (v->t == 'I') {
 			o = base(win_body);
 			lv_obj_set_size(o, 852, 56);

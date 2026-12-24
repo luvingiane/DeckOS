@@ -8,7 +8,7 @@ nav { display:flex; gap:4px; flex-wrap:wrap }
 .card { background:var(--c); border:1px solid var(--l); border-radius:16px; padding:18px 20px; margin-bottom:12px }
 .row { display:flex; align-items:center; gap:14px; flex-wrap:wrap } .row > .grows { flex:1; min-width:180px } .down { margin-top:16px; gap:10px }
 .p { color:var(--t2); font-size:14px; margin:2px 0 0 } .num { font-variant-numeric:tabular-nums }
-.point { width:10px; height:10px; border-radius:50%; background:#4b5b78; flex:none } .point.su { background:var(--ok) } .point.waiting { background:var(--am) }
+.dot { width:10px; height:10px; border-radius:50%; background:#4b5b78; flex:none } .dot.on { background:var(--ok) } .dot.waiting { background:var(--am) }
 button { font:inherit; color:var(--t); background:var(--c2); border:1px solid var(--l); border-radius:10px; padding:9px 16px; cursor:pointer; min-height:42px }
 nav button { background:none; color:var(--t2); border-color:transparent; padding:10px 14px } nav button[aria-current=page] { background:var(--c2); color:var(--t) }
 button.strong { background:var(--a); color:#0b1020; border-color:var(--a); font-weight:600 } button.via { color:var(--ko) }
@@ -23,3 +23,5 @@ pre { font:13px/1.5 ui-monospace,monospace; background:var(--f); border-radius:8
 details summary { cursor:pointer; color:var(--t2); padding:8px 0 }
 
 .preview { width: 100%; max-width: 512px; border-radius: 12px; display: block; margin: 8px 0 14px; }
+
+nav button.lang { margin-left:auto }

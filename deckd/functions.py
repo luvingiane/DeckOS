@@ -11,7 +11,7 @@ from pathlib import Path
 ITA = {"New Window": "New window", "New Blank Window": "Empty window", "New Private Window": "Private window",
        "New Incognito Window": "Incognito window", "Open New Window": "New window", "Open New Tab": "New tab",
        "Open Profile Manager": "Profile manager", "Store": "Store", "Community": "Community", "Library": "Library",
-       "Servers": "Server", "Screenshots": "Screenshots", "News": "News", "Settings": "Impostazioni", "Friends": "Friends"}
+       "Servers": "Server", "Screenshots": "Screenshots", "News": "News", "Settings": "Settings", "Friends": "Friends"}
 
 
 def actions_desktop(path):

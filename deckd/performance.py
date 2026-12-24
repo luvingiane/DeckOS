@@ -58,12 +58,12 @@ def rows(m):
     if m["fps"]:
         r.append(("DM", "Frames", f"{m['fps']} fps", min(100, round(m["fps"] * 100 / 144))))
     cpu = f"{m['cpu']}%" + (f" · {round(m['temp'])} °C" if m["temp"] >= 0 else "")
-    r += [("DM", "Processore", cpu, m["cpu"]),
-          ("DM", "Memoria", f"{pc.amount(m['mem'])} of {pc.amount(m['maxmem'])}", round(100 * m["mem"] / max(1, m["maxmem"])))]
+    r += [("DM", "Processor", cpu, m["cpu"]),
+          ("DM", "Memory", f"{pc.amount(m['mem'])} of {pc.amount(m['maxmem'])}", round(100 * m["mem"] / max(1, m["maxmem"])))]
     g = m["gpu"]
     if g:
         r += [("DM", g["name"], f"{g['use']}%", g["use"]),
-              ("DM", "Memoria video", f"{pc.amount(g['mem'])} of {pc.amount(g['maxmem'])}", round(100 * g["mem"] / max(1, g["maxmem"])))]
+              ("DM", "Video memory", f"{pc.amount(g['mem'])} of {pc.amount(g['maxmem'])}", round(100 * g["mem"] / max(1, g["maxmem"])))]
         if g["temp"] >= 0:
             r.append(("DM", "GPU temperature", f"{g['temp']} °C" + (f" · {g['watt']} W" if g["watt"] >= 0 else ""), min(100, g["temp"])))
     if not m["fps"]:

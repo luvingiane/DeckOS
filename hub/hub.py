@@ -156,12 +156,18 @@ class Hub(Home):
                         self.ai_rows[id_] = v.pop("ai")
                     io_["state"] = v
                     d["last"] = int(time.time())
-                    d["fixed"] = {k: v.get(k, "") for k in ("so", "logo", "panel", "podcast")}   # visible even when off
+                    cal, lib = v.pop("calendar", None), v.pop("games", None)
+                    old = d.get("fixed", {})
+                    d["fixed"] = {**{k: v.get(k, "") for k in ("so", "logo", "panel", "podcast", "limits", "mac")},     # visible even when off
+                                  "calendar": cal if cal is not None else old.get("calendar", []),
+                                  "games": lib if lib is not None else old.get("games", [])}
+                    if cal is not None or lib is not None:
+                        self.save()
                 elif m["t"] == "outcome" and m["n"] in self.expected:
                     f = self.expected.pop(m["n"])
                     if not f.done():
                         f.set_result(m)
-                elif m["t"] in ("cmd", "window", "ticket", "wifi", "box", "background", "steam"):
+                elif m["t"] in ("cmd", "window", "ticket", "wifi", "box", "background", "steam", "wake"):
                     self.keep(self.request(id_, m, w))
         except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
@@ -208,6 +214,17 @@ class Hub(Home):
                 k = self.c["steam"]["key"]
                 r["v"] = await asyncio.to_thread(steam.per_un_computer, k, str(m.get("m")), m.get("p") or {}) if k else None
                 r["e"] = None if k else "The Steam key is missing in the hub"
+            elif m["t"] == "wake":     # Wake-on-LAN: every deckd that is on sends the packet on its own network
+                d = self.c["devices"].get(str(m.get("id")))
+                mac = (d or {}).get("fixed", {}).get("mac", "")
+                if not mac:
+                    r["e"] = "This computer has not told its address yet"
+                elif str(m.get("id")) in self.alive:
+                    r["e"] = "It is already on"
+                else:
+                    for v in list(self.alive.values()):
+                        v["w"].write(col.row({"t": "wake", "mac": mac}))
+                    log("wake", d["name"], "asked by", self.c["devices"][since]["name"])
             elif m["t"] == "window" and str(m["k"]).startswith("pc:"):
                 a = str(m["k"])[3:]
                 v = self.alive.get(a)
@@ -263,7 +280,7 @@ class Hub(Home):
                 for i, d in self.c["devices"].items() if d["approved"]]
         return {"s": {**self.s, "srv_name": self.c["server"]["name"]}, "guest": self.guest, "extra": self.extra, "lights": self.lights,
                 "ai": {**ai.summary([r for v in self.ai_rows.values() for r in v]), "jobs": self.jobs}, "friends": self.friends,
-                "events": getattr(self, "events", []), "weather": self.c.get("weather", BASE["weather"]),
+                "events": self.all_events(), "games": self.all_games(), "weather": self.c.get("weather", BASE["weather"]),
                 "devices": sorted(disp, key=lambda d: d["order"])}
 
     async def broadcast(self):
@@ -294,12 +311,29 @@ class Hub(Home):
                      "stopped": sum(st(x) == "stuck" for x in g), "finished": sum(st(x) == "done" for x in g),
                      "last": [{"title": str(x.get("title", ""))[:80], "state": st(x), "model": x.get("last_model", "")} for x in g[:6]]}
 
+    def all_games(self):
+        """The Steam libraries the PCs published: one entry per game, the most recent session wins."""
+        best = {}
+        for d in self.c["devices"].values():
+            for g in d.get("fixed", {}).get("games", []):
+                if g.get("id") not in best or (g.get("last") or 0) > (best[g["id"]].get("last") or 0):
+                    best[g.get("id")] = g
+        return sorted(best.values(), key=lambda g: -(g.get("last") or 0))
+
+    def all_events(self):
+        """iCloud and Google read here, plus the calendars each PC published (kept while it is off): one copy per event."""
+        out, seen = [], set()
+        for e in [*getattr(self, "events", []), *(e for d in self.c["devices"].values() for e in d.get("fixed", {}).get("calendar", []))]:
+            if (e[0], e[3]) not in seen:
+                seen.add((e[0], e[3]))
+                out.append(e)
+        return sorted(out)
+
     def read_calendars(self):
-        """iCloud (CalDAV) and Google (iCal link): the events of the next 14 days, for the deckds (which add their own)."""
+        """iCloud (CalDAV) and Google (iCal link): the events of the month view's span, for the deckds (which add their own)."""
         c = self.c.setdefault("calendars", dict(BASE["calendars"]))
         locale = widget.datetime.now().astimezone().tzinfo
-        since = widget.datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
-        a = since + widget.timedelta(days=14)
+        since, a = widget.Calendar.span(locale)
         ev, msg = [], []
         if c.get("icloud_user") and c.get("icloud_password"):
             try:
@@ -357,7 +391,7 @@ class Hub(Home):
     async def deploy(self, dest):
         """Installs or updates deckd: check, copy, start, verify; if it does not reconnect it goes back to the previous version."""
         L = self.distros[dest] = {"rows": [], "end": None}
-        di = lambda t: (L["rows"].append(t), log("distribuzione", dest, t))
+        di = lambda t: (L["rows"].append(t), log("deploy", dest, t))
         try:
             rc, out = await self.ssh(dest, "python3 -c 'import sys; print(sys.version_info[:2] >= (3, 10))'; systemctl --user is-system-running; "
                                            "cat ~/.config/carplay-deck/dispositivo.json 2>/dev/null")
@@ -401,7 +435,7 @@ class Hub(Home):
                                            "systemctl --user -q is-active graphical-session.target || loginctl enable-linger || echo NO-LINGER", unit)
             if rc:
                 raise RuntimeError("Start failed: " + out[-200:])
-            if "SENZA-LINGER" in out:
+            if "NO-LINGER" in out:
                 di("Warning: deckd will stop when SSH closes. That machine needs: sudo loginctl enable-linger")
             for _ in range(40):
                 await asyncio.sleep(1)
@@ -475,7 +509,7 @@ class Hub(Home):
         d = await req.json()
         if not await asyncio.to_thread(check_pw, str(d.get("password", ""))[:200], self.c["password"]):
             self.errors_pw.append(now)
-            return web.json_response({"e": "Password sbagliata" if self.c["password"] else "Password not chosen yet: log in from the computer"}, status=403)
+            return web.json_response({"e": "Wrong password" if self.c["password"] else "Password not chosen yet: log in from the computer"}, status=403)
         return self.open_session(web.json_response({}))
 
     async def w_state(self, req):

@@ -13,8 +13,8 @@ import {
     VoiceStateStore
 } from "@webpack/common";
 
-const Native = VencordNative.pluginHelpers.HomeDeck as PluginNative<typeof import("./native")>;
-const log = new Logger("HomeDeck");
+const Native = VencordNative.pluginHelpers.CasaDeck as PluginNative<typeof import("./native")>;
+const log = new Logger("CasaDeck");
 const Voice = findByPropsLazy("toggleSelfMute", "toggleSelfDeaf");
 const Devices = findByPropsLazy("setInputDevice", "setOutputDevice");
 const Channels = findByPropsLazy("selectVoiceChannel", "selectChannel");
@@ -109,7 +109,7 @@ async function listen() {
 const ARCHIVI = () => [SelectedChannelStore, VoiceStateStore, CallStore, MediaEngineStore] as any[];
 
 export default definePlugin({
-    name: "HomeDeck",
+    name: "CasaDeck",
     description: "Shows the call on the home panel and lets you answer from there",
     authors: [{ name: "carplay-deck", id: 0n }],
     enabledByDefault: true,

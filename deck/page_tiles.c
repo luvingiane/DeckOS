@@ -192,7 +192,7 @@ static void tile_choose(int i)
 	lv_obj_set_style_pad_column(l, 20, 0);
 	scrolling(l);
 	char k[100];
-	const char *T[] = { "Widget", "Pages", "Applicazioni", "Lights", "Server" };
+	const char *T[] = { "Widget", "Pages", "Applications", "Lights", "Server" };
 	for (int g = -1; g < 4; g++) {
 		int n = g == -1 ? S.n_wid : g == 0 ? N_TILE : g == 1 ? S.n_app : g == 2 ? S.n_lights : S.n_guest;
 		if (!n) continue;

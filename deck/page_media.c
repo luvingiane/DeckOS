@@ -67,8 +67,8 @@ static void su_zone_hero(lv_event_t *e);    /* further down: Audio, or the game 
 static void su_media(lv_event_t *e)
 {
 	const char *c = lv_event_get_user_data(e);
-	if (!strcmp(c, "precedente")) towards = -1;
-	if (!strcmp(c, "successivo")) towards = 1;
+	if (!strcmp(c, "previous")) towards = -1;
+	if (!strcmp(c, "next")) towards = 1;
 	if (!strcmp(c, "play_pause")) { if (S.pos >= 0) S.pos = position(); pos_tick = lv_tick_get(); S.in_playback = !S.in_playback; }
 	deck_command("media", c, "1");
 	ui_update(&S);
@@ -507,10 +507,10 @@ static void create_hero(hero_t *E, lv_obj_t *p, int h, int tall, int line, int r
 	E->via_pip = sign(E->commands, side, 64, &i_28, ICO_PIP_EXIT, NULL);
 	lv_obj_add_event_cb(E->via_pip, su_via_pip, LV_EVENT_CLICKED, NULL);
 	lv_obj_align(E->via_pip, LV_ALIGN_LEFT_MID, 0, 0);
-	E->prev = sign(E->commands, wide, high, fp, ICO_SKIP_PREVIOUS, "precedente");
+	E->prev = sign(E->commands, wide, high, fp, ICO_SKIP_PREVIOUS, "previous");
 	lv_obj_t *b = sign(E->commands, wide, high, fg, ICO_PLAY_ARROW, "play_pause");
 	E->play = lv_obj_get_child(b, 0);
-	E->succ = sign(E->commands, wide, high, fp, ICO_SKIP_NEXT, "successivo");
+	E->succ = sign(E->commands, wide, high, fp, ICO_SKIP_NEXT, "next");
 	E->repeat = sign(E->commands, side, 64, &i_28, ICO_REPEAT, "repeat");
 	lv_obj_align(E->mixed, LV_ALIGN_LEFT_MID, 0, 0);
 	lv_obj_align(E->prev, LV_ALIGN_CENTER, -step, 0);
