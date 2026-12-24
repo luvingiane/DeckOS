@@ -1,12 +1,12 @@
 [Unit]
-Description=deckd: questo computer nel pannello di casa
+Description=deckd: this computer in the home panel
 After=network-online.target
 
 [Service]
 ExecStart=/usr/bin/env python3 %h/.local/share/casa-deck/app/deckd.py
 Restart=always
 RestartSec=5
-# 350 MB di solito, 500 al massimo (sopra: il kernel recupera memoria, poi lo ferma e systemd lo riavvia)
+# 350 MB usually, 500 at most (above: the kernel reclaims memory, then stops it and systemd restarts it)
 MemoryHigh=350M
 MemoryMax=500M
 

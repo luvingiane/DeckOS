@@ -1,21 +1,21 @@
 #!/bin/busybox sh
-# Avvio del deck sul box CarPlay F133
+# Starts the deck on the F133 CarPlay box
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
 mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts
 K=/dev/kmsg
-echo "INIT: avvio" > $K
-devmem 0x0709010c 32 0     # Linux e' partito: via il segno "avvio in corso" del boot0 (box/boot0/carica.c)
+echo "INIT: boot" > $K
+devmem 0x0709010c 32 0     # Linux has started: clear boot0's "boot in progress" mark (box/boot0/load.c)
 
-# watchdog armato da deckd al caricamento.
-# Mai collegato dall'avvio: dopo 75 s reinizializzo la USB, dopo 180 s lascio scattare il watchdog (FEL, deckd ricarica).
-# Collegato almeno una volta: il box resta acceso anche se il PC si spegne; senza nessun deckd ritento la USB ogni 2 minuti.
-# collegato a un deckd (porta 8765, 0x223D), dal cavo o dal WiFi
-collegato() { awk '$3 ~ /:223D$/ && $4 == "01" { t = 1 } END { exit !t }' /proc/net/tcp 2>/dev/null; }
-riavvia_usb() {
-	echo "INIT: nessun collegamento, reinizializzo USB e PHY" > $K
+# watchdog armed by deckd when it loads the box.
+# Never connected since boot: after 75 s reset the USB, after 180 s let the watchdog fire (FEL, deckd loads the box).
+# Connected at least once: the box stays on even if the PC goes off; with no deckd, retry the USB every 2 minutes.
+# connected to a deckd (port 8765, 0x223D), over the cable or WiFi
+connected() { awk '$3 ~ /:223D$/ && $4 == "01" { t = 1 } END { exit !t }' /proc/net/tcp 2>/dev/null; }
+restart_usb() {
+	echo "INIT: no connection, resetting USB and PHY" > $K
 	echo 4100000.usb > /sys/bus/platform/drivers/musb-sunxi/unbind 2>/dev/null
 	echo 4100400.phy > /sys/bus/platform/drivers/sun4i-usb-phy/unbind 2>/dev/null
 	sleep 1
@@ -23,54 +23,54 @@ riavvia_usb() {
 	echo 4100000.usb > /sys/bus/platform/drivers/musb-sunxi/bind 2>/dev/null
 	i=0; while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
 	ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
-	pidof udhcpd >/dev/null || udhcpd /etc/udhcpd.conf   # se e' uscito con la scheda
+	pidof udhcpd >/dev/null || udhcpd /etc/udhcpd.conf   # if it ended with the card
 }
-# Con un'immagine valida sulla SD il box riparte da li', non in FEL: un riavvio non aiuterebbe, si aspetta un deckd
-da_sd=0
-i=0; while [ ! -e /dev/mmcblk0 ] && [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done   # la SD arriva dopo l'init
-[ "$(dd if=/dev/mmcblk0 bs=512 skip=2048 count=1 2>/dev/null | head -c 8)" = "CASAIMG1" ] && da_sd=1
-echo "INIT: immagine sulla SD: $da_sd" > $K
+# With a valid image on the SD the box restarts from there, not in FEL: a reboot would not help, wait for a deckd
+from_sd=0
+i=0; while [ ! -e /dev/mmcblk0 ] && [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done   # the SD shows up after init
+[ "$(dd if=/dev/mmcblk0 bs=512 skip=2048 count=1 2>/dev/null | head -c 8)" = "CASAIMG1" ] && from_sd=1
+echo "INIT: image on the SD: $from_sd" > $K
 (
-	senza=0; usb_rifatta=0; gia=0
+	unlinked=0; usb_reset=0; already=0
 	while :; do
-		if collegato; then senza=0; usb_rifatta=0; gia=1; else senza=$((senza+3)); fi
-		if [ $gia = 0 ]; then
-			if [ $senza -ge 75 ] && [ $usb_rifatta = 0 ]; then usb_rifatta=1; riavvia_usb; fi
-			if [ $senza -ge 180 ] && [ $da_sd = 0 ]; then echo "INIT: mai collegato in 3 minuti, lascio scattare il watchdog" > $K; break; fi
-			if [ $senza -ge 180 ]; then gia=1; senza=0; fi   # dalla SD: come se fosse gia' stato collegato (USB ogni 2 minuti)
-		elif [ $senza -ge 120 ]; then
-			senza=0; riavvia_usb
+		if connected; then unlinked=0; usb_reset=0; already=1; else unlinked=$((unlinked+3)); fi
+		if [ $already = 0 ]; then
+			if [ $unlinked -ge 75 ] && [ $usb_reset = 0 ]; then usb_reset=1; restart_usb; fi
+			if [ $unlinked -ge 180 ] && [ $from_sd = 0 ]; then echo "INIT: never connected in 3 minutes, letting the watchdog fire" > $K; break; fi
+			if [ $unlinked -ge 180 ]; then already=1; unlinked=0; fi   # from the SD: as if it had already been connected (USB every 2 minutes)
+		elif [ $unlinked -ge 120 ]; then
+			unlinked=0; restart_usb
 		fi
 		devmem 0x20500b0 32 0x14af
 		sleep 3
 	done
 ) &
 
-# lo schermo e' del deck: via la console di testo
+# the screen belongs to the deck: no text console
 for v in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" $v/name 2>/dev/null && echo 0 > $v/bind; done
 dmesg -n 1
 printf '\033[?25l' > /dev/tty0
 
-# rete USB verso il PC
+# USB network to the PC
 i=0
 while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i+1)); done
 ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up
-# DHCP sul cavo: il PC prende 192.168.7.1 da solo (Windows senza amministratore); niente gateway ne' DNS, cosi' il PC
-# non manda altro traffico al box. Su Linux il profilo NM ha gia' l'indirizzo fisso e lo ignora.
+# DHCP on the cable: the PC gets 192.168.7.1 by itself (Windows without administrator); no gateway or DNS, so the PC
+# sends no other traffic to the box. On Linux the NM profile already has the fixed address and ignores it.
 mkdir -p /var/lib/misc
 printf 'start 192.168.7.1\nend 192.168.7.1\ninterface usb0\nmax_leases 1\noption subnet 255.255.255.0\noption lease 86400\nlease_file /var/lib/misc/udhcpd.leases\n' > /etc/udhcpd.conf
 touch /var/lib/misc/udhcpd.leases
 udhcpd /etc/udhcpd.conf
 ifconfig lo 127.0.0.1 up
-echo "INIT: rete $(ifconfig usb0 | grep -o 'inet addr:[0-9.]*')" > $K
+echo "INIT: network $(ifconfig usb0 | grep -o 'inet addr:[0-9.]*')" > $K
 
-# shell di manutenzione sul solo collegamento USB punto-punto
-telnetd -b 192.168.7.2:2323 -l /bin/sh &  # solo USB: col WiFi sarebbe root senza password per tutta la casa
+# maintenance shell only on the point-to-point USB link
+telnetd -b 192.168.7.2:2323 -l /bin/sh &  # USB only: over WiFi it would be root without a password for the whole house
 
-# WiFi: driver, wpa_supplicant e DHCP; le reti arrivano da deckd o dal deck (/bin/wifi)
-wifi avvia > /dev/null 2>&1 &
+# WiFi: driver, wpa_supplicant and DHCP; networks come from deckd or from the deck (/bin/wifi)
+wifi start > /dev/null 2>&1 &
 
-# il deck, riavviato se dovesse chiudersi
-( while :; do /bin/deck > /dev/null 2>&1; echo "INIT: deck riavviato" > $K; sleep 1; done ) &
-echo "INIT: deck avviato" > $K
+# the deck, restarted if it ever exits
+( while :; do /bin/deck > /dev/null 2>&1; echo "INIT: deck restarted" > $K; sleep 1; done ) &
+echo "INIT: deck started" > $K
 exec sleep 2147483647

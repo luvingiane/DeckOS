@@ -1,10 +1,10 @@
-"""GTA VI (VODKA) per il deck: riquadro del gioco, prestazioni e secondo schermo, solo Windows.
+"""GTA VI (VODKA) for the deck: the game's tile, performance and second screen, Windows only.
 
-Il secondo schermo e' la mod leonidual (ViceHook, nel processo del gioco): serve una pagina HTTP + WebSocket sul PC.
-Qui deckd fa da cliente del suo WebSocket su 127.0.0.1 (nessuna regola del firewall, nessun diritto di amministratore):
-legge lo stato (`j`: posizione, ricercato, interruttori, FPS; `w`: armi) e manda i comandi (`c` interruttori, `a` azioni).
-Il box non ha bisogno di una pagina nuova: tutto passa per la finestra di dettaglio generica (DET/DM/DV...).
-Se la mod non c'e', restano riquadro, avvio/chiusura e prestazioni di CPU e GPU.
+The second screen is the leonidual mod (ViceHook, inside the game process): it serves an HTTP + WebSocket page on the PC.
+Here deckd is a client of its WebSocket on 127.0.0.1 (no firewall rule, no administrator rights):
+it reads the state (`j`: position, wanted, switches, FPS; `w`: weapons) and sends commands (`c` switches, `a` actions).
+The box needs no new page: everything goes through the generic detail window (DET/DM/DV...).
+Without the mod, the tile, start/close and CPU and GPU performance remain.
 """
 import base64
 import json
@@ -17,217 +17,217 @@ import time
 from pathlib import Path
 
 import pc
-import prestazioni
+import performance
 
 try:
     import psutil
 except ImportError:
     psutil = None
 
-NOME = "GTA VI"
-# la pagina di leonidual (branch casa-deck) come app web del box, 1:1 (app_web.py); "?box" toglie la scheda Nero
-APP_WEB = {"id": "leonidual", "nome": "GTA VI · leonidual", "url": "http://127.0.0.1:8780/?box", "processo": "vodka.exe"}
-PROCESSO = "vodka.exe"
-LANCIATORE = r"C:\Recomp Library\vodka\vodka-launcher.exe"
-# (nome nella mod, testo, icona)
-INTERRUTTORI = [("god", "Invincibile", "shield"), ("wanted", "Mai ricercato", "local_police"), ("police", "Polizia ti ignora", "visibility_off"),
-                ("ammo", "Munizioni infinite", "all_inclusive"), ("reload", "Senza ricarica", "bolt"), ("noclip", "Noclip", "flight"),
-                ("invisible", "Invisibile", "visibility_off"), ("ragdoll", "Senza ragdoll", "accessibility"), ("stamina", "Resistenza infinita", "directions_run")]
+NAME = "GTA VI"
+# leonidual's page (casa-deck branch) as a box web app, 1:1 (app_web.py); "?box" removes the Black tab
+APP_WEB = {"id": "leonidual", "name": "GTA VI · leonidual", "url": "http://127.0.0.1:8780/?box", "process": "vodka.exe"}
+PROCESS = "vodka.exe"
+LAUNCHER = r"C:\Recomp Library\vodka\vodka-launcher.exe"
+# (name in the mod, text, icon)
+SWITCHES = [("god", "Invincible", "shield"), ("wanted", "Never wanted", "local_police"), ("police", "Police ignore you", "visibility_off"),
+                ("ammo", "Infinite ammo", "all_inclusive"), ("reload", "No reload", "bolt"), ("noclip", "Noclip", "flight"),
+                ("invisible", "Invisible", "visibility_off"), ("ragdoll", "No ragdoll", "accessibility"), ("stamina", "Infinite stamina", "directions_run")]
 BIT = {"god": 1, "wanted": 2, "ammo": 4, "reload": 8, "noclip": 16, "invisible": 32, "police": 64, "ragdoll": 128, "stamina": 256}
 
 
-def in_corso():
-    """Il processo del gioco, o None."""
+def in_progress():
+    """The game process, or None."""
     if not psutil:
         return None
     for p in psutil.process_iter(["name", "create_time", "pid"]):
-        if (p.info["name"] or "").lower() == PROCESSO:
+        if (p.info["name"] or "").lower() == PROCESS:
             return p
     return None
 
 
-class Gioco:
+class Game:
     def __init__(self, conf, log=print):
         self.c, self.log = conf, log
-        self.j, self.w, self.vivo = {}, {}, 0.0      # ultimo stato, ultime armi, quando e' arrivato l'ultimo messaggio
+        self.j, self.w, self.alive = {}, {}, 0.0      # last state, last weapons, when the last message arrived
         self.sock, self.lock = None, threading.Lock()
-        self.proc, self.proc_letto = None, 0.0
-        threading.Thread(target=self._gira, daemon=True).start()
+        self.proc, self.proc_read = None, 0.0
+        threading.Thread(target=self._run, daemon=True).start()
 
-    # ---------------------------------------------------------------- il gioco
-    def processo(self):
-        if time.monotonic() - self.proc_letto > 3:
-            self.proc, self.proc_letto = in_corso(), time.monotonic()
+    # ---------------------------------------------------------------- the game
+    def process(self):
+        if time.monotonic() - self.proc_read > 3:
+            self.proc, self.proc_read = in_progress(), time.monotonic()
         return self.proc
 
-    def gioco(self):
-        """Nel formato di funzioni.gioco_in_corso(): per il riquadro di Casa. None se non si gioca."""
-        p = self.processo()
+    def game(self):
+        """In the format of functions.game_in_progress(): for the Home tile. None if no game is on."""
+        p = self.process()
         if not p:
             return None
-        # se e' una scorciatoia di Steam (GTA VI lo e'): il suo id, le ore e le immagini scelte in Steam (lette una volta ogni minuto)
-        if time.monotonic() - getattr(self, "steam_letto", -99) > 60:
-            import giochi
-            s = next((x for x in giochi.libreria() if x.get("scorciatoia") and re.search(r"grand theft auto|gta", x["nome"], re.I)), None) if giochi.cartella_steam() else None
-            self.steam, self.steam_letto = (s, *giochi.arte(s["id"])) if s else (None, "", ""), time.monotonic()
+        # if it is a Steam shortcut (GTA VI is): its id, hours and the images chosen in Steam (read once a minute)
+        if time.monotonic() - getattr(self, "steam_read", -99) > 60:
+            import games
+            s = next((x for x in games.library() if x.get("shortcut") and re.search(r"grand theft auto|gta", x["name"], re.I)), None) if games.folder_steam() else None
+            self.steam, self.steam_read = (s, *games.art(s["id"])) if s else (None, "", ""), time.monotonic()
         s, img, logo = self.steam
-        return {"nome": NOME, "id": s["id"] if s else "gta6", "da": int(p.info.get("create_time") or time.time()), "minuti": s["minuti"] if s else 0,
-                "immagine": img, "logo": logo, "pid": p.pid}
+        return {"name": NAME, "id": s["id"] if s else "gta6", "since": int(p.info.get("create_time") or time.time()), "minutes": s["minutes"] if s else 0,
+                "image": img, "logo": logo, "pid": p.pid}
 
-    def avvia(self):
-        exe = self.c.get("gta", {}).get("lanciatore") or LANCIATORE
+    def start(self):
+        exe = self.c.get("gta", {}).get("launcher") or LAUNCHER
         if not Path(exe).exists():
-            return "Non trovo il lanciatore di VODKA"
+            return "Cannot find the VODKA launcher"
         import subprocess
         subprocess.Popen([exe], cwd=str(Path(exe).parent), creationflags=0x00000008 | 0x00000200, close_fds=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
 
-    def chiudi(self):
-        p = self.processo()
+    def close(self):
+        p = self.process()
         if not p:
             return None
         try:
             p.terminate()
         except psutil.Error:
-            return "Il gioco non si chiude"
+            return "The game does not close"
 
-    # ---------------------------------------------------------------- WebSocket verso la mod (cliente minimo, solo libreria standard)
-    def _gira(self):
-        porta = self.c.get("gta", {}).get("porta", 8780)
+    # ---------------------------------------------------------------- WebSocket to the mod (minimal client, standard library only)
+    def _run(self):
+        port = self.c.get("gta", {}).get("port", 8780)
         while True:
             try:
-                s = socket.create_connection(("127.0.0.1", porta), timeout=3)
-                chiave = base64.b64encode(os.urandom(16)).decode()
-                s.sendall(f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{porta}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                          f"Sec-WebSocket-Key: {chiave}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
-                testa = b""
-                while b"\r\n\r\n" not in testa:
+                s = socket.create_connection(("127.0.0.1", port), timeout=3)
+                key = base64.b64encode(os.urandom(16)).decode()
+                s.sendall(f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+                head = b""
+                while b"\r\n\r\n" not in head:
                     d = s.recv(1024)
                     if not d:
-                        raise OSError("chiuso")
-                    testa += d
-                if b" 101 " not in testa.split(b"\r\n", 1)[0]:
-                    raise OSError("non e' un WebSocket")
-                resto = testa.split(b"\r\n\r\n", 1)[1]
+                        raise OSError("closed")
+                    head += d
+                if b" 101 " not in head.split(b"\r\n", 1)[0]:
+                    raise OSError("not a WebSocket")
+                resto = head.split(b"\r\n\r\n", 1)[1]
                 s.settimeout(4)
                 self.sock = s
-                self.log("gta: mod collegata sulla porta", porta)
-                self._leggi(s, resto)
+                self.log("gta: mod connected on port", port)
+                self._read(s, resto)
             except (OSError, ValueError):
                 pass
             finally:
                 if self.sock:
-                    self.log("gta: mod scollegata")
+                    self.log("gta: mod disconnected")
                 self.sock, self.j, self.w = None, {}, {}
             time.sleep(3)
 
-    def _leggi(self, s, buf):
+    def _read(self, s, buf):
         while True:
             while len(buf) < 2:
-                buf += self._prendi(s)
+                buf += self._take(s)
             op, n, i = buf[0] & 0x0F, buf[1] & 0x7F, 2
             if n == 126:
                 while len(buf) < 4:
-                    buf += self._prendi(s)
+                    buf += self._take(s)
                 n, i = struct.unpack(">H", buf[2:4])[0], 4
             elif n == 127:
                 while len(buf) < 10:
-                    buf += self._prendi(s)
+                    buf += self._take(s)
                 n, i = struct.unpack(">Q", buf[2:10])[0], 10
             while len(buf) < i + n:
-                buf += self._prendi(s)
-            dati, buf = buf[i:i + n], buf[i + n:]
+                buf += self._take(s)
+            data, buf = buf[i:i + n], buf[i + n:]
             if op == 8:
                 return
             if op == 9:
-                self._manda(10, dati)
+                self._send(10, data)
             elif op == 1:
-                self._messaggio(dati.decode("utf-8", "replace"))
+                self._message(data.decode("utf-8", "replace"))
 
-    def _prendi(self, s):
-        # la mod chiude chi tace per 10 s: un ping ogni 4 s
+    def _take(self, s):
+        # the mod closes whoever is silent for 10 s: a ping every 4 s
         while True:
             try:
                 d = s.recv(65536)
             except socket.timeout:
                 d = None
-            if time.monotonic() - getattr(self, "_ping", 0) > 4:     # la mod manda ogni 200 ms: il timeout da solo non scatta mai
+            if time.monotonic() - getattr(self, "_ping", 0) > 4:     # the mod sends every 200 ms: the timeout alone never fires
                 self._ping = time.monotonic()
-                self._manda(9)
+                self._send(9)
             if d is None:
                 continue
             if not d:
-                raise OSError("chiuso")
+                raise OSError("closed")
             return d
 
-    def _messaggio(self, t):
-        tipo, _, resto = t.partition(" ")
+    def _message(self, t):
+        kind, _, resto = t.partition(" ")
         try:
-            if tipo == "j":
-                self.j, self.vivo = json.loads(resto), time.monotonic()
-            elif tipo == "w":
+            if kind == "j":
+                self.j, self.alive = json.loads(resto), time.monotonic()
+            elif kind == "w":
                 self.w = json.loads(resto)
         except ValueError:
             pass
 
-    def _manda(self, op, dati=b""):
+    def _send(self, op, data=b""):
         s = self.sock
         if not s:
-            raise OSError("mod non collegata")
-        m, n = os.urandom(4), len(dati)
-        testa = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
+            raise OSError("mod not connected")
+        m, n = os.urandom(4), len(data)
+        head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
         with self.lock:
-            s.sendall(testa + m + bytes(b ^ m[k % 4] for k, b in enumerate(dati)))
+            s.sendall(head + m + bytes(b ^ m[k % 4] for k, b in enumerate(data)))
 
-    def comanda(self, testo):
+    def command(self, text):
         try:
-            self._manda(1, testo.encode())
+            self._send(1, text.encode())
         except OSError:
-            return "La mod di GTA non è collegata"
+            return "The GTA mod is not connected"
 
-    def collegata(self):
-        return bool(self.sock) and time.monotonic() - self.vivo < 5 and self.j.get("hook") == "ok"
+    def connected(self):
+        return bool(self.sock) and time.monotonic() - self.alive < 5 and self.j.get("hook") == "ok"
 
-    # ---------------------------------------------------------------- azioni offerte dalla finestra
-    def agisci(self, op, *d):
-        if op == "avvia":
-            return self.avvia()
-        if op == "chiudi":
-            return self.chiudi()
-        if op == "interruttore":
-            acceso = bool(int(self.j.get("on", 0)) & BIT[d[0]])
-            return self.comanda(f"c {d[0]} {int(not acceso)}")
-        if op == "azione":
-            return self.comanda("a " + d[0])
+    # ---------------------------------------------------------------- actions offered by the window
+    def act(self, op, *d):
+        if op == "start":
+            return self.start()
+        if op == "close":
+            return self.close()
+        if op == "switch":
+            on = bool(int(self.j.get("on", 0)) & BIT[d[0]])
+            return self.command(f"c {d[0]} {int(not on)}")
+        if op == "action":
+            return self.command("a " + d[0])
         if op == "arma":
-            return self.comanda(f"a equip {int(d[0])}")
-        return "Azione non prevista"
+            return self.command(f"a equip {int(d[0])}")
+        return "Unknown action"
 
-    # ---------------------------------------------------------------- righe per la finestra (grammatica: deck/pag_finestra.c)
-    def righe(self, chiave, voce, macchina):
-        """voce(op, *dati) -> gettone da toccare. macchina: pc.Macchina (per CPU e memoria)."""
-        p, mod = self.processo(), self.collegata()
+    # ---------------------------------------------------------------- rows for the window (grammar: deck/page_window.c)
+    def rows(self, key, voice, machine):
+        """voice(op, *data) -> token to tap. machine: pc.Machine (for CPU and memory)."""
+        p, mod = self.process(), self.connected()
         j = self.j if mod else {}
-        stato, colore = ("In gioco", "34d399") if p else ("Chiuso", "94a3b8")
-        r = [("DET", chiave, NOME, "", "", stato, colore)]
+        state, color = ("In game", "34d399") if p else ("Closed", "94a3b8")
+        r = [("DET", key, NAME, "", "", state, color)]
         if not p:
-            return r + [("DT", "Gioco"), ("DV", "app_fn", voce("avvia"), "Avvia GTA VI", -1, 1, "play_arrow")]
+            return r + [("DT", "Game"), ("DV", "app_fn", voice("start"), "Start GTA VI", -1, 1, "play_arrow")]
         fps = int(j.get("fps") or 0) if mod else 0
-        r += [x for x in prestazioni.righe(prestazioni.misure(macchina, fps)) if x[0] != "DN"]   # lo stesso pannello di ogni gioco
+        r += [x for x in performance.rows(performance.metrics(machine, fps)) if x[0] != "DN"]   # the same panel as every game
         if not mod:
-            r += [("DN", "Per interruttori, armi e azioni serve la mod leonidual nel gioco: sembra non essere attiva.")]
+            r += [("DN", "Switches, weapons and actions need the leonidual mod in the game: it does not seem to be active.")]
         else:
             on = int(j.get("on", 0))
-            r += [("DT", "Trainer"), ("DS", "Giocatore")]
+            r += [("DT", "Trainer"), ("DS", "Player")]
             if j.get("wl") is not None:
-                r.append(("DR", "Livello di ricercato", str(j["wl"])))
-            r += [("DV", "app_fn", voce("interruttore", n), t, int(bool(on & BIT[n])), 1, ico) for n, t, ico in INTERRUTTORI]
-            r += [("DS", "Azioni"), ("DV", "app_fn", voce("azione", "heal"), "Cura", -1, 1, "healing"),
-                  ("DV", "app_fn", voce("azione", "clearwanted"), "Cancella ricercato", -1, 1, "local_police"),
-                  ("DV", "app_fn", voce("azione", "fp"), "Prima persona", -1, 1, "visibility")]
-            armi = (self.w or {}).get("list") or []
-            if armi:
-                r += [("DT", "Armi")]
-                r += [("DV", "app_fn", voce("arma", a["h"]), f"{a['n']} · {a['a']}", int(a["h"] == self.w.get("cur")), 1, "my_location") for a in armi[:40]]
-        r += [("DT", "Gioco"), ("DV", "app_fn", voce("chiudi"), "Chiudi GTA VI", -1, 1, "close", "Chiudere GTA VI?", "I dati non salvati verranno persi.")]
+                r.append(("DR", "Wanted level", str(j["wl"])))
+            r += [("DV", "app_fn", voice("switch", n), t, int(bool(on & BIT[n])), 1, ico) for n, t, ico in SWITCHES]
+            r += [("DS", "Actions"), ("DV", "app_fn", voice("action", "heal"), "Cura", -1, 1, "healing"),
+                  ("DV", "app_fn", voice("action", "clearwanted"), "Clear wanted", -1, 1, "local_police"),
+                  ("DV", "app_fn", voice("action", "fp"), "First person", -1, 1, "visibility")]
+            weapons = (self.w or {}).get("list") or []
+            if weapons:
+                r += [("DT", "Weapons")]
+                r += [("DV", "app_fn", voice("arma", a["h"]), f"{a['n']} · {a['a']}", int(a["h"] == self.w.get("cur")), 1, "my_location") for a in weapons[:40]]
+        r += [("DT", "Game"), ("DV", "app_fn", voice("close"), "Close GTA VI", -1, 1, "close", "Close GTA VI?", "Unsaved data will be lost.")]
         return r

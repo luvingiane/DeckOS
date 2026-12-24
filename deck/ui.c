@@ -1,13 +1,13 @@
-/* Interfaccia del deck: 1024x600, dock a sinistra, sfondo e accento presi dalla copertina, 7 pagine. */
+/* The deck's interface: 1024x600, dock on the left, background and accent taken from the cover, 7 pages. */
 #include "lvgl/lvgl.h"
 #include "lvgl/src/misc/lv_event_private.h"
 #include "lvgl/src/misc/lv_area_private.h"
 #include "lvgl/src/draw/lv_draw_private.h"
 #include "model.h"
-#define ICO_TABELLA
+#define ICO_TABLE
 #include "icons.h"
-#include "lingua.c"
-/* ogni testo mostrato passa da T(): la traduzione si fa qui, non a ogni chiamata */
+#include "lang.c"
+/* every text shown goes through T(): the translation happens here, not at every call */
 #define lv_label_set_text(o, t) lv_label_set_text(o, T(t))
 #define lv_label_set_text_fmt(o, f, ...) lv_label_set_text_fmt(o, T(f), __VA_ARGS__)
 #include <stdarg.h>
@@ -31,56 +31,56 @@ LV_FONT_DECLARE(i_22); LV_FONT_DECLARE(i_28); LV_FONT_DECLARE(i_40); LV_FONT_DEC
 #define C_TXT3  0x64728A
 #define C_OK    0x34D399
 #define C_KO    0xF87171
-#define C_AMBRA 0xFBBF24
-#define C_ACC0  0x8B9CF9        /* accento quando non c'è una copertina */
+#define C_AMBER 0xFBBF24
+#define C_ACC0  0x8B9CF9        /* accent when there is no cover */
 
-/* geometria */
+/* geometry */
 #define DOCK_X 4
 #define DOCK_Y 4
 #define DOCK_H (600 - 2 * DOCK_Y)
 #define DOCK_W 76
-#define PAG_X 104
-/* Casa: riquadri in riga sotto al player (0), o in griglia 2x3 / 2x4 nella meta' destra (3, 4), sotto la barra del volume */
-#define G_T 160                 /* larghezza di un riquadro in griglia: due colonne, un terzo dello schermo */
+#define PAGE_X 104
+/* Home: tiles in a row under the player (0), or in a 2x3 / 2x4 grid in the right half (3, 4), under the volume bar */
+#define G_T 160                 /* width of a tile in the grid: two columns, a third of the screen */
 #define G_W (2 * G_T + 16)
 #define G_X (1000 - G_W)
-#define G_Y 80                  /* come le pagine: sopra c'e' la barra del volume, larga tutto lo schermo */
+#define G_Y 80                  /* like the pages: above there is the volume bar, as wide as the screen */
 #define G_H 508
-#define G_VETRO_Y 14            /* da dove parte il vetro "q" che prepara deckd (immagini.VETRI) */
-static int casa_g;
-void ui_casa_disposizione(const char *d) { casa_g = !d || !strcmp(d, "riga") ? 0 : !strcmp(d, "2x3") ? 3 : 4; }   /* "2x2" di prima: 2x4 */
-#define PAG_Y 80
-#define PAG_W 900
-#define PAG_H 508
+#define G_GLASS_Y 14            /* where the "q" glass that deckd prepares starts (images.GLASSES) */
+static int home_g;
+void ui_home_layout(const char *d) { home_g = !d || !strcmp(d, "row") ? 0 : !strcmp(d, "2x3") ? 3 : 4; }   /* the old "2x2": 2x4 */
+#define PAGE_Y 80
+#define PAGE_W 900
+#define PAGE_H 508
 
-/* P_DETT: il dettaglio di un riquadro (widget, gioco, app), descritto da deckd come le finestre; non sta nella dock */
-/* P_GIOCHI: la libreria di Steam; la disegna deckd come le finestre, dentro P_DETT (vedi ui_mostra_pagina) */
-enum { P_CASA, P_AUDIO, P_LUCI, P_SERVER, P_PC, P_APP, P_GIOCHI, P_PODCAST, P_IA, P_SCHERMI, P_OPZIONI, P_DETT, N_PAGINE };
-static char dett_tit[64];
-static int dett_radice;           /* il dettaglio e' una pagina della dock (Giochi): niente tasto indietro */
-static const char *NOMI[N_PAGINE] = { "Casa", "Audio", "Luci", "Computer", "PC", "App", "Giochi", "Podcast", "IA", "Schermi", "Opzioni", "" };
-static const char *TITOLI[N_PAGINE] = { "Casa", "Audio", "Luci", "Computer e server", "Computer", "Applicazioni", "Giochi", "Podcast", "Intelligenza artificiale", "Schermi", "Impostazioni", dett_tit };
-static const char *ICONE[N_PAGINE] = { ICO_HOME, ICO_MUSIC_NOTE, ICO_LIGHTBULB, ICO_DNS, ICO_COMPUTER, ICO_APPS, ICO_SPORTS_ESPORTS, ICO_PODCASTS, ICO_SMART_TOY, ICO_MONITOR, ICO_SETTINGS, ICO_INFO };
-/* le pagine che senza PC non hanno niente da fare */
-static const int SERVE_PC[N_PAGINE] = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1 };
+/* P_DETAIL: the detail of a tile (widget, game, app), described by deckd like the windows; it is not in the dock */
+/* P_GAMES: the Steam library; deckd draws it like the windows, inside P_DETAIL (see ui_show_page) */
+enum { P_HOME, P_AUDIO, P_LIGHTS, P_SERVER, P_PC, P_APP, P_GAMES, P_PODCAST, P_AI, P_SCREENS, P_OPTIONS, P_DETAIL, N_PAGES };
+static char detail_title[64];
+static int detail_root;           /* the detail is a dock page (Games): no back button */
+static const char *NAMES[N_PAGES] = { "Home", "Audio", "Lights", "Computer", "PC", "App", "Games", "Podcast", "AI", "Screens", "Settings", "" };
+static const char *TITLES[N_PAGES] = { "Home", "Audio", "Lights", "Computer e server", "Computer", "Applicazioni", "Games", "Podcast", "Artificial intelligence", "Screens", "Impostazioni", detail_title };
+static const char *ICONS[N_PAGES] = { ICO_HOME, ICO_MUSIC_NOTE, ICO_LIGHTBULB, ICO_DNS, ICO_COMPUTER, ICO_APPS, ICO_SPORTS_ESPORTS, ICO_PODCASTS, ICO_SMART_TOY, ICO_MONITOR, ICO_SETTINGS, ICO_INFO };
+/* the pages that have nothing to do without a PC */
+static const int SERVE_PC[N_PAGES] = { 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1 };
 
-/* pagine a tutto schermo, senza titolo: il pannello di cio' che suona arriva ai bordi */
-static const int PIENA[N_PAGINE] = { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-static int dett_da;               /* da dove si e' aperto il dettaglio: ci torna il tasto indietro */
+/* full-screen pages, without a title: the panel of what is playing reaches the edges */
+static const int FULL[N_PAGES] = { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static int detail_since;               /* where the detail was opened from: the back button returns there */
 
-static stato_t S;                 /* ultima copia dello stato */
-static int pagina = P_CASA;
-static uint32_t acc = C_ACC0;      /* accento attuale */
-static lv_obj_t *nav_btn[N_PAGINE], *nav_ico[N_PAGINE];
-static lv_obj_t *pag[N_PAGINE], *contenuto[N_PAGINE], *senza_pc[N_PAGINE];
-static lv_obj_t *dett_via, *dett_img;   /* tasto indietro e logo accanto al titolo del dettaglio */
-static int dett_logo;
-static lv_obj_t *ap_mod_btn;        /* "Modifica" della pagina App (ui_pagine.c) */
-static int ap_modifica;
-/* un'immagine al lato voluto (il piu' lungo): scala esplicita dall'angolo. LV_IMAGE_ALIGN_STRETCH qui non va: calcola
- * la scala dalla larghezza prima dell'impaginazione, e si vede un pezzo dell'immagine a grandezza piena */
-/* dentro mw x mh, senza ingrandire; torna l'altezza vera (lv_obj_get_height vale solo dopo l'impaginazione) */
-static int img_entro(lv_obj_t *o, const lv_image_dsc_t *d, int mw, int mh)
+static state_t S;                 /* last copy of the state */
+static int page = P_HOME;
+static uint32_t acc = C_ACC0;      /* current accent */
+static lv_obj_t *nav_btn[N_PAGES], *nav_ico[N_PAGES];
+static lv_obj_t *pg[N_PAGES], *content[N_PAGES], *senza_pc[N_PAGES];
+static lv_obj_t *detail_via, *detail_img;   /* back button and logo next to the detail title */
+static int detail_logo;
+static lv_obj_t *ap_mod_btn;        /* "Edit" of the Apps page (ui_pages.c) */
+static int ap_edit;
+/* an image at the wanted side (the longest): explicit scale from the corner. LV_IMAGE_ALIGN_STRETCH does not work here: it computes
+ * the scale from the width before layout, and a piece of the image shows at full size */
+/* inside mw x mh, without enlarging; returns the real height (lv_obj_get_height is valid only after layout) */
+static int img_within(lv_obj_t *o, const lv_image_dsc_t *d, int mw, int mh)
 {
 	int w = d->header.w, h = d->header.h, s = LV_SCALE_NONE;
 	if (w > mw) s = LV_SCALE_NONE * mw / w;
@@ -93,36 +93,36 @@ static int img_entro(lv_obj_t *o, const lv_image_dsc_t *d, int mw, int mh)
 	lv_obj_set_size(o, w * s / LV_SCALE_NONE, h * s / LV_SCALE_NONE);
 	return h * s / LV_SCALE_NONE;
 }
-static void img_lato(lv_obj_t *o, const lv_image_dsc_t *d, int lato)
+static void img_side(lv_obj_t *o, const lv_image_dsc_t *d, int side)
 {
 	int m = LV_MAX(d->header.w, d->header.h);
 	lv_image_set_src(o, d);
-	if (m <= lato) return;
-	lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TOP_LEFT);   /* centrata in un oggetto piu' piccolo uscirebbe in alto a sinistra */
+	if (m <= side) return;
+	lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TOP_LEFT);   /* centered in a smaller object it would end up at the top left */
 	lv_image_set_pivot(o, 0, 0);
-	lv_image_set_scale(o, LV_SCALE_NONE * lato / m);
-	lv_obj_set_size(o, d->header.w * lato / m, d->header.h * lato / m);
-}          /* il tasto indietro del dettaglio */
-static lv_obj_t *titolo, *avviso, *avviso_lbl, *dock_box, *dock_ora, *dock_rete, *dock_ts, *sfondo[2];
-static int sfondo_su;              /* quale dei due sfondi è sopra */
+	lv_image_set_scale(o, LV_SCALE_NONE * side / m);
+	lv_obj_set_size(o, d->header.w * side / m, d->header.h * side / m);
+}          /* the detail's back button */
+static lv_obj_t *title, *alert, *alert_lbl, *dock_box, *dock_now, *dock_network, *dock_ts, *background[2];
+static int background_su;              /* which of the two backgrounds is on top */
 
-/* stili condivisi che seguono l'accento della copertina */
-static lv_style_t st_carta, st_acc_bg, st_acc_txt, st_acc_ind, st_acc_tinta, st_premuto;
+/* shared styles that follow the cover's accent */
+static lv_style_t st_card, st_acc_bg, st_acc_txt, st_acc_ind, st_acc_tint, st_pressed;
 static lv_style_transition_dsc_t trans;
 
-/* ------------------------------------------------------------ mattoni */
+/* ------------------------------------------------------------ building blocks */
 static lv_color_t C(uint32_t c) { return lv_color_hex(c); }
 
 static lv_obj_t *base(lv_obj_t *p)
 {
 	lv_obj_t *o = lv_obj_create(p);
 	lv_obj_remove_style_all(o);
-	/* LVGL crea ogni oggetto cliccabile: un contenitore senza azione si terrebbe il tocco del genitore */
+	/* LVGL makes every object clickable: a container without an action would keep its parent's tap */
 	lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 	return o;
 }
 
-static lv_obj_t *etichetta(lv_obj_t *p, const lv_font_t *f, uint32_t col, const char *t)
+static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, uint32_t col, const char *t)
 {
 	lv_obj_t *l = lv_label_create(p);
 	lv_obj_set_style_text_font(l, f, 0);
@@ -131,31 +131,31 @@ static lv_obj_t *etichetta(lv_obj_t *p, const lv_font_t *f, uint32_t col, const 
 	return l;
 }
 
-/* testo nel colore d'accento: il colore proprio dell'etichetta vincerebbe sullo stile, va tolto */
-static void accenta(lv_obj_t *l, int si, uint32_t altrimenti)
+/* text in the accent color: the label's own color would win over the style, it must go */
+static void accent_label(lv_obj_t *l, int si, uint32_t otherwise)
 {
 	lv_obj_remove_style(l, &st_acc_txt, 0);
 	if (si) { lv_obj_remove_local_style_prop(l, LV_STYLE_TEXT_COLOR, 0); lv_obj_add_style(l, &st_acc_txt, 0); }
-	else lv_obj_set_style_text_color(l, C(altrimenti), 0);
+	else lv_obj_set_style_text_color(l, C(otherwise), 0);
 }
 
-/* etichetta su una riga sola, troncata con i puntini */
-static lv_obj_t *riga1(lv_obj_t *p, const lv_font_t *f, uint32_t col, int w)
+/* single-line label, truncated with dots */
+static lv_obj_t *row1(lv_obj_t *p, const lv_font_t *f, uint32_t col, int w)
 {
-	lv_obj_t *l = etichetta(p, f, col, "");
+	lv_obj_t *l = label(p, f, col, "");
 	lv_obj_set_width(l, w);
 	lv_obj_set_height(l, lv_font_get_line_height(f));
 	lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
 	return l;
 }
 
-/* scheda di vetro: lo sfondo sfocato che ha sotto (deckd prepara il vetro di tutto lo schermo); senza, piena (st_carta) */
-static void vetro(lv_obj_t *o, int modo);
-static lv_obj_t *scheda(lv_obj_t *p, int w, int h)
+/* glass card: the blurred background it has below (deckd prepares the glass for the whole screen); without it, solid (st_card) */
+static void glass(lv_obj_t *o, int mode);
+static lv_obj_t *card(lv_obj_t *p, int w, int h)
 {
 	lv_obj_t *o = base(p);
 	lv_obj_set_size(o, w, h);
-	vetro(o, 2);
+	glass(o, 2);
 	lv_obj_set_style_radius(o, 22, 0);
 	lv_obj_set_style_border_width(o, 1, 0);
 	lv_obj_set_style_border_color(o, C(0xFFFFFF), 0);
@@ -164,24 +164,24 @@ static lv_obj_t *scheda(lv_obj_t *p, int w, int h)
 	return o;
 }
 
-/* Vetro: la dock e i riquadri di Casa mostrano, sfocato, cio' che hanno sotto. L'immagine sfocata la prepara deckd; sopra al
- * video del PiP e' il box a sfocare il video (main_box.c) e qui resta solo la tinta. */
-#define VETRO_TINTA 120
-static int video_sotto(void);
+/* Glass: the dock and the Home tiles show, blurred, what is below them. deckd prepares the blurred image; over the
+ * PiP video the box blurs the video (main_box.c) and only the tint stays here. */
+#define GLASS_TINT 120
+static int video_below(void);
 
-/* sagoma arrotondata e sfumata: con clip_radius LVGL lascia squadrate le immagini non trasformate. Poche misure, si tengono */
-static const lv_image_dsc_t *sagoma(int w, int h, int r)
+/* rounded, feathered shape: with clip_radius LVGL leaves untransformed images square. Few sizes, they are kept */
+static const lv_image_dsc_t *shape(int w, int h, int r)
 {
-	/* una per misura e raggio; restano per sempre (LVGL disegna dopo: non si possono liberare a meta' fotogramma).
-	 * Le schede di tutte le pagine sono qualche decina di misure: oltre le 48 il vetro resta squadrato */
+	/* one per size and radius; they stay forever (LVGL draws later: they cannot be freed mid-frame).
+	 * The cards of all pages are a few dozen sizes: past 48 the glass stays square */
 	static lv_image_dsc_t m[48];
-	static int n, raggio[48];
-	for (int i = 0; i < n; i++) if ((int)m[i].header.w == w && (int)m[i].header.h == h && raggio[i] == r) return &m[i];
+	static int n, radius[48];
+	for (int i = 0; i < n; i++) if ((int)m[i].header.w == w && (int)m[i].header.h == h && radius[i] == r) return &m[i];
 	uint8_t *p = n < 48 ? malloc(w * h) : NULL;
 	if (!p) return NULL;
 	memset(p, 255, w * h);
 	for (int y = 0; y < r; y++) for (int x = 0; x < r; x++) {
-		int s = 0;                      /* 16 campioni per pixel */
+		int s = 0;                      /* 16 samples per pixel */
 		for (int k = 0; k < 16; k++) {
 			int dx = 8 * r - (8 * x + 1 + 2 * (k & 3)), dy = 8 * r - (8 * y + 1 + 2 * (k >> 2));
 			s += dx * dx + dy * dy <= 64 * r * r;
@@ -189,7 +189,7 @@ static const lv_image_dsc_t *sagoma(int w, int h, int r)
 		uint8_t v = s * 255 / 16;
 		p[y * w + x] = p[y * w + w - 1 - x] = p[(h - 1 - y) * w + x] = p[(h - 1 - y) * w + w - 1 - x] = v;
 	}
-	raggio[n] = r;
+	radius[n] = r;
 	lv_image_dsc_t *d = &m[n++];
 	d->header.magic = LV_IMAGE_HEADER_MAGIC;
 	d->header.cf = LV_COLOR_FORMAT_A8;
@@ -199,109 +199,109 @@ static const lv_image_dsc_t *sagoma(int w, int h, int r)
 	return d;
 }
 
-/* Casa e Audio seguono la copertina; le altre pagine (e il box senza collegamento) lo sfondo scelto */
-static int pagina_musica(void) { return S.collegato && (pagina == P_CASA || pagina == P_AUDIO); }
-static const char *vetro_ora(void) { return pagina_musica() || !S.vetro_fisso[0] ? S.vetro : S.vetro_fisso; }
+/* Home and Audio follow the cover; the other pages (and the box without a link) the chosen background */
+static int page_music(void) { return S.connected && (page == P_HOME || page == P_AUDIO); }
+static const char *glass_now(void) { return page_music() || !S.glass_fixed[0] ? S.glass : S.glass_fixed; }
 
-static lv_obj_t *modale;
-static void disegna_vetro(lv_event_t *e)
+static lv_obj_t *modal;
+static void draw_glass(lv_event_t *e)
 {
 	lv_obj_t *o = lv_event_get_current_target(e);
-	int modo = (int)(intptr_t)lv_event_get_user_data(e) - 1, dock = modo == 1, pag = modo == 2;
+	int mode = (int)(intptr_t)lv_event_get_user_data(e) - 1, dock = mode == 1, pg = mode == 2;
 	lv_area_t a;
 	lv_obj_get_coords(o, &a);
 	char k[28];
-	const char *vk = vetro_ora();
-	/* Opzioni > Vetro: ovunque, solo la dock, spento */
-	int si = strcmp(S.vetro_modo, "no") && (dock || strcmp(S.vetro_modo, "dock"));
-	snprintf(k, sizeof k, "%c%s", dock ? 'v' : pag ? 'p' : casa_g ? 'q' : 't', vk);
-	const lv_image_dsc_t *d = si && vk[0] && !video_sotto() ? deck_immagine(k) : NULL;
-	/* finestra sopra (USER_2: conferme, uscite, chiamata) dove il vetro "p" non c'e' (copertine e giochi: 1,2 MB):
-	 * quello piccolo "o", a 1/4, ingrandito; e' gia' sfocato */
-	int velo = !d && si && vk[0] && lv_obj_has_flag(o, LV_OBJ_FLAG_USER_2) && !video_sotto();
-	if (velo) { k[0] = 'o'; d = deck_immagine(k); if (!d) velo = 0; }
-	lv_area_t i = { dock ? DOCK_X : pag ? 0 : casa_g ? G_X : PAG_X, dock ? DOCK_Y : pag ? 0 : casa_g ? G_VETRO_Y : 362, 0, 0 };
-	if (velo) i.x1 = i.y1 = 0;
+	const char *vk = glass_now();
+	/* Settings > Glass: everywhere, dock only, off */
+	int si = strcmp(S.glass_mode, "no") && (dock || strcmp(S.glass_mode, "dock"));
+	snprintf(k, sizeof k, "%c%s", dock ? 'v' : pg ? 'p' : home_g ? 'q' : 't', vk);
+	const lv_image_dsc_t *d = si && vk[0] && !video_below() ? deck_image(k) : NULL;
+	/* window on top (USER_2: confirmations, outputs, call) where the "p" glass is not there (covers and games: 1.2 MB):
+	 * the small "o" one, at 1/4, enlarged; it is already blurred */
+	int veil = !d && si && vk[0] && lv_obj_has_flag(o, LV_OBJ_FLAG_USER_2) && !video_below();
+	if (veil) { k[0] = 'o'; d = deck_image(k); if (!d) veil = 0; }
+	lv_area_t i = { dock ? DOCK_X : pg ? 0 : home_g ? G_X : PAGE_X, dock ? DOCK_Y : pg ? 0 : home_g ? G_GLASS_Y : 362, 0, 0 };
+	if (veil) i.x1 = i.y1 = 0;
 	if (d) {
 		i.x2 = i.x1 + d->header.w - 1; i.y2 = i.y1 + d->header.h - 1;
 		lv_draw_image_dsc_t n;
 		lv_draw_image_dsc_init(&n);
 		n.src = d;
 		n.image_area = a;
-		if (velo) { n.scale_x = n.scale_y = LV_SCALE_NONE * 1024 / d->header.w; n.pivot.x = n.pivot.y = 0; n.image_area = i; }
-		/* la maschera degli angoli costa pixel per pixel: solo nei quattro angoli; il resto e' una copia semplice */
+		if (veil) { n.scale_x = n.scale_y = LV_SCALE_NONE * 1024 / d->header.w; n.pivot.x = n.pivot.y = 0; n.image_area = i; }
+		/* the corner mask costs pixel by pixel: only in the four corners; the rest is a plain copy */
 		int w = lv_area_get_width(&a), h = lv_area_get_height(&a), r = LV_MIN(lv_obj_get_style_radius(o, 0), LV_MIN(w, h) / 2);
-		const lv_image_dsc_t *m = sagoma(w, h, r);
-		lv_area_t parti[7] = {
-			{ a.x1, a.y1 + r, a.x2, a.y2 - r },                                          /* fascia centrale */
-			{ a.x1 + r, a.y1, a.x2 - r, a.y1 + r - 1 }, { a.x1 + r, a.y2 - r + 1, a.x2 - r, a.y2 },   /* sopra e sotto */
-			{ a.x1, a.y1, a.x1 + r - 1, a.y1 + r - 1 }, { a.x2 - r + 1, a.y1, a.x2, a.y1 + r - 1 },  /* angoli */
+		const lv_image_dsc_t *m = shape(w, h, r);
+		lv_area_t parts[7] = {
+			{ a.x1, a.y1 + r, a.x2, a.y2 - r },                                          /* middle band */
+			{ a.x1 + r, a.y1, a.x2 - r, a.y1 + r - 1 }, { a.x1 + r, a.y2 - r + 1, a.x2 - r, a.y2 },   /* above and below */
+			{ a.x1, a.y1, a.x1 + r - 1, a.y1 + r - 1 }, { a.x2 - r + 1, a.y1, a.x2, a.y1 + r - 1 },  /* corners */
 			{ a.x1, a.y2 - r + 1, a.x1 + r - 1, a.y2 }, { a.x2 - r + 1, a.y2 - r + 1, a.x2, a.y2 } };
 		lv_layer_t *l = lv_event_get_layer(e);
-		lv_area_t prima = l->_clip_area, c;
+		lv_area_t before = l->_clip_area, c;
 		for (int p = 0; p < 7; p++) {
-			if (!lv_area_intersect(&c, &prima, &parti[p])) continue;
+			if (!lv_area_intersect(&c, &before, &parts[p])) continue;
 			n.bitmap_mask_src = p >= 3 ? m : NULL;
-			if (velo && p >= 3) {                /* sfondo con alfa proprio (RGB565A8): la maschera non regge, l'angolo si fa a righe */
+			if (veil && p >= 3) {                /* background with its own alpha (RGB565A8): the mask does not hold, the corner is done by rows */
 				int su = p == 3 || p == 4, sx = p == 3 || p == 5;
 				for (int t = 0, in = 0; t < r; t++) {
 					for (in = 0; in < r; in++) { int dx = 2 * (r - in) - 1, dy = 2 * (r - t) - 1; if (dx * dx + dy * dy <= 4 * r * r) break; }
 					lv_area_t g = { sx ? a.x1 + in : a.x2 - r + 1, su ? a.y1 + t : a.y2 - t, sx ? a.x1 + r - 1 : a.x2 - in, su ? a.y1 + t : a.y2 - t }, gc;
-					if (!lv_area_intersect(&gc, &prima, &g)) continue;
+					if (!lv_area_intersect(&gc, &before, &g)) continue;
 					n.bitmap_mask_src = NULL;
 					l->_clip_area = gc;
 					lv_draw_image(l, &n, &i);
 				}
 				continue;
 			}
-			if (p >= 3 && !m) continue;          /* niente maschera: angolo vuoto piuttosto che squadrato */
+			if (p >= 3 && !m) continue;          /* no mask: an empty corner rather than a square one */
 			l->_clip_area = c;
 			lv_draw_image(l, &n, &i);
 		}
-		l->_clip_area = prima;
-		if (!velo) return;
+		l->_clip_area = before;
+		if (!veil) return;
 	}
 	lv_draw_rect_dsc_t r;
 	lv_draw_rect_dsc_init(&r);
 	r.bg_color = C(dock ? C_DOCK : C_CARD);
-	r.bg_color = velo ? lv_color_make(24, 32, 52) : r.bg_color;     /* immagini.TINTA_VETRO */
-	r.bg_opa = velo ? 40 : pag || !si ? 235 : video_sotto() ? VETRO_TINTA : dock ? 215 : 200;   /* senza vetro, o sopra al video: quasi piene */   /* sopra al video anche la dock e' vetro sfocato */
+	r.bg_color = veil ? lv_color_make(24, 32, 52) : r.bg_color;     /* images.GLASS_TINT */
+	r.bg_opa = veil ? 40 : pg || !si ? 235 : video_below() ? GLASS_TINT : dock ? 215 : 200;   /* without glass, or over the video: almost solid */   /* over the video the dock is blurred glass too */
 	r.radius = lv_obj_get_style_radius(o, 0);
 	lv_draw_rect(lv_event_get_layer(e), &r, &a);
 }
 
-/* modo: 0 riquadri di Casa, 1 dock, 2 schede delle altre pagine (vetro di tutto lo schermo) */
-static void vetro(lv_obj_t *o, int modo)
+/* mode: 0 Home tiles, 1 dock, 2 cards of the other pages (glass of the whole screen) */
+static void glass(lv_obj_t *o, int mode)
 {
-	lv_obj_remove_style(o, &st_carta, 0);
+	lv_obj_remove_style(o, &st_card, 0);
 	lv_obj_set_style_bg_opa(o, 0, 0);
-	lv_obj_remove_event_cb(o, disegna_vetro);
-	lv_obj_add_event_cb(o, disegna_vetro, LV_EVENT_DRAW_MAIN_BEGIN, (void *)(intptr_t)(modo + 1));
+	lv_obj_remove_event_cb(o, draw_glass);
+	lv_obj_add_event_cb(o, draw_glass, LV_EVENT_DRAW_MAIN_BEGIN, (void *)(intptr_t)(mode + 1));
 }
 
-/* area che scorre: deve ricevere il dito anche negli spazi vuoti, altrimenti lo prende chi sta dietro */
-static void scorrevole(lv_obj_t *o)
+/* scrolling area: it must get the finger in the empty gaps too, otherwise whoever is behind takes it */
+static void scrolling(lv_obj_t *o)
 {
 	lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_scroll_dir(o, LV_DIR_VER);
 	lv_obj_set_scrollbar_mode(o, LV_SCROLLBAR_MODE_OFF);
 }
 
-/* pulsante rotondo con icona */
-static lv_obj_t *tondo(lv_obj_t *p, int d, const lv_font_t *f, const char *ico, lv_event_cb_t cb)
+/* round button with an icon */
+static lv_obj_t *rounded(lv_obj_t *p, int d, const lv_font_t *f, const char *ico, lv_event_cb_t cb)
 {
 	lv_obj_t *o = base(p);
 	lv_obj_set_size(o, d, d);
 	lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_bg_color(o, C(0xFFFFFF), 0);
 	lv_obj_set_style_bg_opa(o, 22, 0);
-	lv_obj_t *i = etichetta(o, f, C_TXT, ico);
+	lv_obj_t *i = label(o, f, C_TXT, ico);
 	lv_obj_center(i);
 	if (cb) { lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(o, cb, LV_EVENT_CLICKED, NULL); }
 	return o;
 }
 
-static void stile_cursore(lv_obj_t *s)
+static void style_cursor(lv_obj_t *s)
 {
 	lv_obj_set_style_bg_color(s, C(0xFFFFFF), LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(s, 30, LV_PART_MAIN);
@@ -316,7 +316,7 @@ static void stile_cursore(lv_obj_t *s)
 	lv_obj_set_style_bg_opa(s, LV_OPA_TRANSP, LV_PART_KNOB | LV_STATE_DISABLED);
 }
 
-static lv_obj_t *barra(lv_obj_t *p, int w, int h, uint32_t col)
+static lv_obj_t *bar(lv_obj_t *p, int w, int h, uint32_t col)
 {
 	lv_obj_t *b = lv_bar_create(p);
 	lv_obj_set_size(b, w, h);
@@ -330,7 +330,7 @@ static lv_obj_t *barra(lv_obj_t *p, int w, int h, uint32_t col)
 	return b;
 }
 
-static lv_obj_t *pillola(lv_obj_t *p, uint32_t col, const char *t)
+static lv_obj_t *pill(lv_obj_t *p, uint32_t col, const char *t)
 {
 	lv_obj_t *o = base(p);
 	lv_obj_set_size(o, LV_SIZE_CONTENT, 28);
@@ -338,69 +338,69 @@ static lv_obj_t *pillola(lv_obj_t *p, uint32_t col, const char *t)
 	lv_obj_set_style_radius(o, 14, 0);
 	lv_obj_set_style_bg_color(o, C(col), 0);
 	lv_obj_set_style_bg_opa(o, 40, 0);
-	lv_obj_t *l = etichetta(o, &f_s16, col, t);
+	lv_obj_t *l = label(o, &f_s16, col, t);
 	lv_obj_center(l);
 	return o;
 }
 
-/* aggiorna un'etichetta solo se il testo cambia: ogni set_text la ridisegna */
-static void testo_crudo(lv_obj_t *l, const char *t)   /* gia' tradotto, o da non tradurre */
+/* updates a label only if the text changes: every set_text redraws it */
+static void text_raw(lv_obj_t *l, const char *t)   /* already translated, or not to translate */
 {
 	if (strcmp(lv_label_get_text(l), t)) (lv_label_set_text)(l, t);
 }
 
-static void testo(lv_obj_t *l, const char *t) { testo_crudo(l, T(t)); }
+static void text(lv_obj_t *l, const char *t) { text_raw(l, T(t)); }
 
-static void testo_fmt(lv_obj_t *l, const char *fmt, ...)
+static void text_fmt(lv_obj_t *l, const char *fmt, ...)
 {
 	char b[256];
 	va_list ap;
 	va_start(ap, fmt);
 	vsnprintf(b, sizeof b, T(fmt), ap);
 	va_end(ap);
-	testo_crudo(l, b);
+	text_raw(l, b);
 }
 
-static void mostra(lv_obj_t *o, int si)
+static void show(lv_obj_t *o, int si)
 {
 	if (si == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) { if (si) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 }
 
-static void abilita(lv_obj_t *o, int si)
+static void enable(lv_obj_t *o, int si)
 {
 	if (si == lv_obj_has_state(o, LV_STATE_DISABLED)) { if (si) lv_obj_remove_state(o, LV_STATE_DISABLED); else lv_obj_add_state(o, LV_STATE_DISABLED); }
 }
 
-/* "acceso da" breve: 19 g, 5 h, 12 min */
-static void durata(char *b, size_t n, int s)
+/* short "on for": 19 d, 5 h, 12 min */
+static void duration(char *b, size_t n, int s)
 {
 	if (s >= 86400) snprintf(b, n, T("%d g"), s / 86400);
 	else if (s >= 3600) snprintf(b, n, T("%d h"), s / 3600);
 	else snprintf(b, n, T("%d min"), s / 60);
 }
 
-static const char *nome_pc(void) { return S.pc_nome[0] ? S.pc_nome : "PC"; }
-static const char *nome_srv(void) { return S.srv_nome[0] ? S.srv_nome : "Server"; }
+static const char *name_pc(void) { return S.pc_name[0] ? S.pc_name : "PC"; }
+static const char *name_srv(void) { return S.srv_name[0] ? S.srv_name : "Server"; }
 
-/* ------------------------------------------------------------ finestre modali */
+/* ------------------------------------------------------------ modal windows */
 #include <stdlib.h>
-static char mod_az[32], mod_id[96], mod_val[32];
+static char mod_act[32], mod_id[96], mod_val[32];
 
-static void chiudi_modale(lv_event_t *e) { (void)e; if (modale) { lv_obj_delete(modale); modale = NULL; } }
+static void close_modal(lv_event_t *e) { (void)e; if (modal) { lv_obj_delete(modal); modal = NULL; } }
 
-static void conferma_modale(lv_event_t *e)
+static void confirm_modal(lv_event_t *e)
 {
-	deck_comando(mod_az, mod_id, mod_val);
-	if (!strncmp(mod_az, "guest_", 6)) ui_avviso("Richiesta inviata");
-	chiudi_modale(e);
+	deck_command(mod_act, mod_id, mod_val);
+	if (!strncmp(mod_act, "guest_", 6)) ui_alert("Request sent");
+	close_modal(e);
 }
 
-static void fuori_modale(lv_event_t *e)
+static void outside_modal(lv_event_t *e)
 {
-	if (lv_event_get_target(e) == modale) chiudi_modale(e);   /* tocco sul velo, non sulla scheda */
+	if (lv_event_get_target(e) == modal) close_modal(e);   /* tap on the veil, not on the card */
 }
 
-static lv_obj_t *pulsante(lv_obj_t *p, int w, int h, uint32_t col, lv_opa_t opa, uint32_t col_txt, const char *t)
+static lv_obj_t *button(lv_obj_t *p, int w, int h, uint32_t col, lv_opa_t opa, uint32_t col_txt, const char *t)
 {
 	lv_obj_t *b = base(p);
 	lv_obj_set_size(b, w, h);
@@ -408,62 +408,62 @@ static lv_obj_t *pulsante(lv_obj_t *p, int w, int h, uint32_t col, lv_opa_t opa,
 	lv_obj_set_style_radius(b, h / 2, 0);
 	lv_obj_set_style_bg_color(b, C(col), 0);
 	lv_obj_set_style_bg_opa(b, opa, 0);
-	lv_obj_t *l = etichetta(b, &f_s20, col_txt, t);
+	lv_obj_t *l = label(b, &f_s20, col_txt, t);
 	lv_obj_center(l);
 	return b;
 }
 
-static lv_obj_t *apri_modale(const char *tit, const char *msg, int w)
+static lv_obj_t *open_modal(const char *ttl, const char *msg, int w)
 {
-	chiudi_modale(NULL);
-	modale = base(lv_layer_top());
-	lv_obj_set_size(modale, 1024, 600);
-	lv_obj_set_style_bg_color(modale, C(0x000000), 0);
-	lv_obj_set_style_bg_opa(modale, 170, 0);
-	lv_obj_add_flag(modale, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);   /* USER_1: un velo, non si accende */
-	lv_obj_add_event_cb(modale, fuori_modale, LV_EVENT_CLICKED, NULL);
-	lv_obj_t *c = scheda(modale, w, LV_SIZE_CONTENT);    /* di vetro anche lei */
-	lv_obj_add_flag(c, LV_OBJ_FLAG_USER_2);               /* sopra a copertine e giochi: il vetro piccolo */
+	close_modal(NULL);
+	modal = base(lv_layer_top());
+	lv_obj_set_size(modal, 1024, 600);
+	lv_obj_set_style_bg_color(modal, C(0x000000), 0);
+	lv_obj_set_style_bg_opa(modal, 170, 0);
+	lv_obj_add_flag(modal, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_1);   /* USER_1: a veil, it does not light up */
+	lv_obj_add_event_cb(modal, outside_modal, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *c = card(modal, w, LV_SIZE_CONTENT);    /* glass too */
+	lv_obj_add_flag(c, LV_OBJ_FLAG_USER_2);               /* over covers and games: the small glass */
 	lv_obj_center(c);
 	lv_obj_set_style_pad_all(c, 28, 0);
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_style_pad_row(c, 14, 0);
-	lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);   /* i tocchi sulla scheda non chiudono */
-	etichetta(c, &f_s26, C_TXT, tit);
+	lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);   /* taps on the card do not close */
+	label(c, &f_s26, C_TXT, ttl);
 	if (msg) {
-		lv_obj_t *m = etichetta(c, &f_r20, C_TXT2, msg);
+		lv_obj_t *m = label(c, &f_r20, C_TXT2, msg);
 		lv_obj_set_width(m, w - 56);
 		lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
 	}
 	return c;
 }
 
-static void conferma(const char *tit, const char *msg, const char *az, const char *id, const char *val, uint32_t col, const char *ok)
+static void confirm(const char *ttl, const char *msg, const char *act, const char *id, const char *val, uint32_t col, const char *ok)
 {
-	lv_obj_t *c = apri_modale(tit, msg, 560);
-	snprintf(mod_az, sizeof mod_az, "%s", az);
+	lv_obj_t *c = open_modal(ttl, msg, 560);
+	snprintf(mod_act, sizeof mod_act, "%s", act);
 	snprintf(mod_id, sizeof mod_id, "%s", id);
 	snprintf(mod_val, sizeof mod_val, "%s", val);
-	lv_obj_t *riga = base(c);
-	lv_obj_set_size(riga, 504, 60);
-	lv_obj_set_flex_flow(riga, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(riga, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_column(riga, 12, 0);
-	lv_obj_t *a = pulsante(riga, 150, 52, 0xFFFFFF, 26, C_TXT, "Annulla");
-	lv_obj_add_event_cb(a, chiudi_modale, LV_EVENT_CLICKED, NULL);
-	lv_obj_t *b = pulsante(riga, 170, 52, col, LV_OPA_COVER, 0x0B1020, ok);
-	lv_obj_add_event_cb(b, conferma_modale, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *row = base(c);
+	lv_obj_set_size(row, 504, 60);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_column(row, 12, 0);
+	lv_obj_t *a = button(row, 150, 52, 0xFFFFFF, 26, C_TXT, "Cancel");
+	lv_obj_add_event_cb(a, close_modal, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *b = button(row, 170, 52, col, LV_OPA_COVER, 0x0B1020, ok);
+	lv_obj_add_event_cb(b, confirm_modal, LV_EVENT_CLICKED, NULL);
 }
 
-/* stato vuoto o di errore, al centro di una pagina */
-static lv_obj_t *vuoto(lv_obj_t *p, const char *ico, uint32_t col, const char *tit, const char *msg)
+/* empty or error state, in the middle of a page */
+static lv_obj_t *empty(lv_obj_t *p, const char *ico, uint32_t col, const char *ttl, const char *msg)
 {
-	lv_obj_t *c = scheda(p, PAG_W, 300);
-	lv_obj_t *i = etichetta(c, &i_72, col, ico);
+	lv_obj_t *c = card(p, PAGE_W, 300);
+	lv_obj_t *i = label(c, &i_72, col, ico);
 	lv_obj_align(i, LV_ALIGN_TOP_MID, 0, 18);
-	lv_obj_t *t = etichetta(c, &f_s26, C_TXT, tit);
+	lv_obj_t *t = label(c, &f_s26, C_TXT, ttl);
 	lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 120);
-	lv_obj_t *m = etichetta(c, &f_r20, C_TXT2, msg);
+	lv_obj_t *m = label(c, &f_r20, C_TXT2, msg);
 	lv_obj_set_width(m, 720);
 	lv_obj_set_style_text_align(m, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
@@ -471,11 +471,11 @@ static lv_obj_t *vuoto(lv_obj_t *p, const char *ico, uint32_t col, const char *t
 	return c;
 }
 
-/* ------------------------------------------------------------ animazioni */
+/* ------------------------------------------------------------ animations */
 static void anim_y(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
 static void anim_img_opa(void *o, int32_t v) { lv_obj_set_style_image_opa(o, v, 0); }
 
-static void entra(lv_obj_t *o, int dy, int ms)
+static void enter(lv_obj_t *o, int dy, int ms)
 {
 	lv_anim_t a;
 	lv_anim_init(&a);
@@ -487,15 +487,15 @@ static void entra(lv_obj_t *o, int dy, int ms)
 	lv_anim_start(&a);
 }
 
-/* un'immagine che appare in dissolvenza (fusione diretta dei pixel, niente layer) */
-static void fine_dissolvi(lv_anim_t *a)
+/* an image that fades in (direct pixel blend, no layer) */
+static void end_fade(lv_anim_t *a)
 {
-	/* lo sfondo di prima, ora coperto del tutto, non va piu' disegnato */
-	lv_obj_t *sotto = a->var == sfondo[0] ? sfondo[1] : sfondo[0];
-	lv_obj_add_flag(sotto, LV_OBJ_FLAG_HIDDEN);
+	/* the previous background, now fully covered, must not be drawn anymore */
+	lv_obj_t *below = a->var == background[0] ? background[1] : background[0];
+	lv_obj_add_flag(below, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void dissolvi(lv_obj_t *img, int ms)
+static void fade(lv_obj_t *img, int ms)
 {
 	lv_anim_t a;
 	lv_anim_init(&a);
@@ -504,11 +504,11 @@ static void dissolvi(lv_obj_t *img, int ms)
 	lv_anim_set_duration(&a, ms);
 	lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
 	lv_anim_set_exec_cb(&a, anim_img_opa);
-	lv_anim_set_completed_cb(&a, fine_dissolvi);
+	lv_anim_set_completed_cb(&a, end_fade);
 	lv_anim_start(&a);
 }
 
-static int ha_azione(lv_obj_t *o)
+static int ha_action(lv_obj_t *o)
 {
 	for (uint32_t i = 0; i < lv_obj_get_event_count(o); i++) {
 		uint32_t f = lv_obj_get_event_dsc(o, i)->filter;
@@ -517,133 +517,133 @@ static int ha_azione(lv_obj_t *o)
 	return 0;
 }
 
-/* effetto pressione su chi ha un'azione: pannelli, aree che scorrono e veli non devono accendersi */
-static void premibili(lv_obj_t *o)
+/* press effect on whoever has an action: panels, scrolling areas and veils must not light up */
+static void pressable(lv_obj_t *o)
 {
-	if (ha_azione(o) && !lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1))
-		lv_obj_add_style(o, &st_premuto, LV_STATE_PRESSED);
+	if (ha_action(o) && !lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1))
+		lv_obj_add_style(o, &st_pressed, LV_STATE_PRESSED);
 	uint32_t n = lv_obj_get_child_count(o);
-	for (uint32_t i = 0; i < n; i++) premibili(lv_obj_get_child(o, i));
+	for (uint32_t i = 0; i < n; i++) pressable(lv_obj_get_child(o, i));
 }
 
-/* ------------------------------------------------------------ accento e sfondo dalla copertina */
-static void imposta_accento(uint32_t c)
+/* ------------------------------------------------------------ accent and background from the cover */
+static void set_accent(uint32_t c)
 {
 	if (c == acc) return;
 	acc = c;
-	lv_style_set_bg_color(&st_carta, lv_color_mix(C(c), C(C_CARD), 20));
-	lv_obj_report_style_change(&st_carta);
+	lv_style_set_bg_color(&st_card, lv_color_mix(C(c), C(C_CARD), 20));
+	lv_obj_report_style_change(&st_card);
 	lv_style_set_bg_color(&st_acc_bg, C(c));
 	lv_style_set_text_color(&st_acc_txt, C(c));
 	lv_style_set_bg_color(&st_acc_ind, C(c));
-	lv_style_set_bg_color(&st_acc_tinta, C(c));
+	lv_style_set_bg_color(&st_acc_tint, C(c));
 	lv_obj_report_style_change(&st_acc_bg);
 	lv_obj_report_style_change(&st_acc_txt);
 	lv_obj_report_style_change(&st_acc_ind);
-	lv_obj_report_style_change(&st_acc_tinta);
+	lv_obj_report_style_change(&st_acc_tint);
 }
 
-static void imposta_sfondo(const char *k)
+static void set_background(const char *k)
 {
-	static char attuale[24];
-	if (!strcmp(attuale, k)) return;
-	const lv_image_dsc_t *d = deck_immagine(k);
-	if (k[0] && !d) return;                       /* non ancora arrivata: riprovo al prossimo aggiornamento */
-	snprintf(attuale, sizeof attuale, "%s", k);
-	if (!d) {                                     /* niente copertina: torna il gradiente dello schermo */
-		mostra(sfondo[0], 0);
-		mostra(sfondo[1], 0);
+	static char current[24];
+	if (!strcmp(current, k)) return;
+	const lv_image_dsc_t *d = deck_image(k);
+	if (k[0] && !d) return;                       /* not arrived yet: retry at the next update */
+	snprintf(current, sizeof current, "%s", k);
+	if (!d) {                                     /* no cover: back to the screen's gradient */
+		show(background[0], 0);
+		show(background[1], 0);
 		return;
 	}
-	/* il nuovo sfondo entra sopra il vecchio in dissolvenza */
-	sfondo_su ^= 1;
-	lv_obj_t *n = sfondo[sfondo_su];
+	/* the new background fades in over the old one */
+	background_su ^= 1;
+	lv_obj_t *n = background[background_su];
 	lv_obj_move_to_index(n, 1);
 	lv_image_set_src(n, d);
 	lv_obj_set_style_image_opa(n, 0, 0);
-	mostra(n, 1);
-	dissolvi(n, 420);
+	show(n, 1);
+	fade(n, 420);
 }
 
-/* ------------------------------------------------------------ navigazione */
-/* solo cio' che e' configurato: luci, server e IA dipendono da servizi che si possono non avere */
-/* chiave della pagina per Opzioni e deckd ("" = non si toglie dalla dock) */
-static const char *CHIAVE_PAG[N_PAGINE] = { "", "audio", "luci", "server", "pc", "app", "giochi", "podcast", "ia", "schermi", "", "" };
+/* ------------------------------------------------------------ navigation */
+/* only what is configured: lights, server and AI depend on services one may not have */
+/* page key for Settings and deckd ("" = cannot be removed from the dock) */
+static const char *KEY_PAGE[N_PAGES] = { "", "audio", "lights", "server", "pc", "app", "games", "podcast", "ai", "screens", "", "" };
 
-static int nascosta(int p)
+static int hidden(int p)
 {
-	if (p == P_AUDIO || p == P_DETT || p == P_PC) return 1;   /* player allargato e dettaglio dai riquadri; i PC stanno in "Computer e server" */
-	if (!CHIAVE_PAG[p][0]) return 0;
-	const char *s = S.dock_nascoste, *k = CHIAVE_PAG[p];
+	if (p == P_AUDIO || p == P_DETAIL || p == P_PC) return 1;   /* full player and detail from the tiles; the PCs are in "Computers and servers" */
+	if (!KEY_PAGE[p][0]) return 0;
+	const char *s = S.dock_hidden, *k = KEY_PAGE[p];
 	size_t n = strlen(k);
 	for (const char *q = strstr(s, k); q; q = strstr(q + 1, k))
 		if ((q == s || q[-1] == ',') && (q[n] == ',' || !q[n])) return 1;
 	return 0;
 }
 
-static int configurata(int p)
+static int configured(int p)
 {
-	if (nascosta(p)) return 0;
-	return p == P_LUCI ? S.luci_conf : p == P_SERVER ? S.srv_conf || S.n_pc : p == P_IA ? S.ia_conf : p == P_GIOCHI || p == P_PODCAST ? S.desktop : 1;
+	if (hidden(p)) return 0;
+	return p == P_LIGHTS ? S.lights_conf : p == P_SERVER ? S.srv_conf || S.n_pc : p == P_AI ? S.ai_conf : p == P_GAMES || p == P_PODCAST ? S.desktop : 1;
 }
 
-/* dock: in alto ora e rete, le pagine al centro, Casa in fondo */
-static void disponi_dock(void)
+/* dock: time and network at the top, the pages in the middle, Home at the bottom */
+static void arrange_dock(void)
 {
 	static int era = -1;
 	int c = 0;
-	for (int i = 0; i < N_PAGINE; i++) c |= configurata(i) << i;
+	for (int i = 0; i < N_PAGES; i++) c |= configured(i) << i;
 	if (c == era) return;
 	era = c;
 	int n = 0;
-	for (int i = 0; i < N_PAGINE; i++) n += i != P_CASA && (c >> i & 1);
-	int passo = n > 7 ? 50 : 52;                 /* stretti al centro: si staccano da ora e rete in alto e da Casa in basso */
-	for (int i = 0, y = (DOCK_H - n * passo + passo - 52) / 2 + (n > 7 ? 4 : 0); i < N_PAGINE; i++) {
-		if (i == P_CASA) { lv_obj_set_pos(nav_btn[i], 10, DOCK_H - 64); continue; }
-		mostra(nav_btn[i], c >> i & 1);
-		if (c >> i & 1) { lv_obj_set_pos(nav_btn[i], 10, y); y += passo; }
+	for (int i = 0; i < N_PAGES; i++) n += i != P_HOME && (c >> i & 1);
+	int step = n > 7 ? 50 : 52;                 /* packed in the middle: apart from time and network at the top and from Home at the bottom */
+	for (int i = 0, y = (DOCK_H - n * step + step - 52) / 2 + (n > 7 ? 4 : 0); i < N_PAGES; i++) {
+		if (i == P_HOME) { lv_obj_set_pos(nav_btn[i], 10, DOCK_H - 64); continue; }
+		show(nav_btn[i], c >> i & 1);
+		if (c >> i & 1) { lv_obj_set_pos(nav_btn[i], 10, y); y += step; }
 	}
-	if (!configurata(pagina)) ui_mostra_pagina(P_CASA);
+	if (!configured(page)) ui_show_page(P_HOME);
 }
 
-static void aggiorna_nav(void)
+static void update_nav(void)
 {
-	for (int i = 0; i < N_PAGINE; i++) {
-		int a = (i == pagina), acceso = a || (i == P_CASA && pagina == P_AUDIO) || (pagina == P_DETT && i == dett_da);   /* il player allargato e' Casa */
-		lv_obj_remove_style(nav_btn[i], &st_acc_tinta, 0);
-		if (acceso) lv_obj_add_style(nav_btn[i], &st_acc_tinta, 0);
-		accenta(nav_ico[i], acceso, C_TXT2);
-		mostra(pag[i], a);
+	for (int i = 0; i < N_PAGES; i++) {
+		int a = (i == page), on = a || (i == P_HOME && page == P_AUDIO) || (page == P_DETAIL && i == detail_since);   /* the full player is Home */
+		lv_obj_remove_style(nav_btn[i], &st_acc_tint, 0);
+		if (on) lv_obj_add_style(nav_btn[i], &st_acc_tint, 0);
+		accent_label(nav_ico[i], on, C_TXT2);
+		show(pg[i], a);
 	}
-	testo_crudo(titolo, PIENA[pagina] ? "" : pagina == P_DETT ? dett_tit : T(TITOLI[pagina]));
-	mostra(dett_via, pagina == P_DETT && !dett_radice);
-	mostra(ap_mod_btn, pagina == P_APP && S.collegato);
-	if (pagina != P_APP && ap_modifica) { ap_modifica = 0; testo(lv_obj_get_child(ap_mod_btn, 0), "Modifica"); }
-	mostra(dett_img, pagina == P_DETT && dett_logo);
-	lv_obj_set_x(dett_img, PAG_X + (dett_radice ? 4 : 62));
-	lv_obj_set_x(titolo, PAG_X + (pagina == P_DETT && !dett_radice ? 62 : 4) + (pagina == P_DETT && dett_logo ? 56 : 0));
+	text_raw(title, FULL[page] ? "" : page == P_DETAIL ? detail_title : T(TITLES[page]));
+	show(detail_via, page == P_DETAIL && !detail_root);
+	show(ap_mod_btn, page == P_APP && S.connected);
+	if (page != P_APP && ap_edit) { ap_edit = 0; text(lv_obj_get_child(ap_mod_btn, 0), "Edit"); }
+	show(detail_img, page == P_DETAIL && detail_logo);
+	lv_obj_set_x(detail_img, PAGE_X + (detail_root ? 4 : 62));
+	lv_obj_set_x(title, PAGE_X + (page == P_DETAIL && !detail_root ? 62 : 4) + (page == P_DETAIL && detail_logo ? 56 : 0));
 }
 
-static void su_nav(lv_event_t *e) { ui_mostra_pagina((int)(intptr_t)lv_event_get_user_data(e)); }
+static void su_nav(lv_event_t *e) { ui_show_page((int)(intptr_t)lv_event_get_user_data(e)); }
 
-int ui_num_pagine(void) { return N_PAGINE; }
-const char *ui_nome_pagina(int n) { return NOMI[n]; }
+int ui_num_pages(void) { return N_PAGES; }
+const char *ui_name_page(int n) { return NAMES[n]; }
 
-static void sfondo_pagina(void);    /* ui_pagine.c */
-void ui_mostra_pagina(int n)
+static void background_page(void);    /* ui_pages.c */
+void ui_show_page(int n)
 {
-	if (n < 0 || n >= N_PAGINE) return;
-	if (n == P_PC) n = P_SERVER;          /* i computer stanno in "Computer e server" */
-	if (n == P_GIOCHI) { ui_finestra_apri("giochi:", "Giochi"); return; }   /* la libreria la descrive deckd */
-	if (n == P_PODCAST) { ui_finestra_apri("podcast:", "Podcast"); return; }
-	int prima = pagina;
-	ui_video_solo(0);
-	pagina = n;
-	if (prima == P_DETT && n != P_DETT) ui_finestra_chiudi();   /* uscendo dal dettaglio, deckd smette di mandarlo */
-	ui_app_chiudi();          /* la dock fa uscire da un'app web */
-	aggiorna_nav();
-	sfondo_pagina();
-	if (n != prima) entra(pag[n], 12, 160);
+	if (n < 0 || n >= N_PAGES) return;
+	if (n == P_PC) n = P_SERVER;          /* the computers are in "Computers and servers" */
+	if (n == P_GAMES) { ui_window_open("games:", "Games"); return; }   /* deckd describes the library */
+	if (n == P_PODCAST) { ui_window_open("podcast:", "Podcast"); return; }
+	int before = page;
+	ui_video_only(0);
+	page = n;
+	if (before == P_DETAIL && n != P_DETAIL) ui_window_close();   /* leaving the detail, deckd stops sending it */
+	ui_app_close();          /* the dock gets out of a web app */
+	update_nav();
+	background_page();
+	if (n != before) enter(pg[n], 12, 160);
 }
 
-#include "ui_pagine.c"
+#include "ui_pages.c"

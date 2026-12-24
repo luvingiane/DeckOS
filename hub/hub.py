@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""casa-hub: il punto d'incontro dei computer di casa. 8771 = computer (righe JSON su TLS), 8770 = pagina di configurazione."""
+"""casa-hub: the meeting point of the home computers. 8771 = computers (JSON lines over TLS), 8770 = configuration page."""
 import asyncio
 import base64
 import hashlib
@@ -20,91 +20,96 @@ from pathlib import Path
 
 from aiohttp import web
 
-QUI = Path(__file__).resolve().parent
-CODICE = Path(os.environ.get("CASA_CODICE", QUI.parent / "deckd"))
-sys.path.insert(0, str(CODICE))
-import collegamento as col  # noqa: E402
-import ia  # noqa: E402
+HERE = Path(__file__).resolve().parent
+CODE = Path(os.environ.get("HOME_CODE", HERE.parent / "deckd"))
+sys.path.insert(0, str(CODE))
+import link as col  # noqa: E402
+import migrate  # noqa: E402
+import ai  # noqa: E402
 import steam  # noqa: E402
 import widget  # noqa: E402
-from casa import Casa, log  # noqa: E402
+from home import Home, log  # noqa: E402
 
-DATI = Path(os.environ.get("CASA_DATI", "/data"))
-BASE = {"server": {"nome": "Server", "ip": "", "nodo": "pve", "proxmenux_porta": 8008, "token": "", "avvisi": {}},
-        "homebridge": {"url": "", "utente": "", "password": ""},
-        "lavori": "", "steam": {"chiave": ""}, "dispositivi": {}, "wifi": [], "password": "",
-        "calendari": {"icloud_utente": "", "icloud_password": "", "link": ""},   # password per le app di Apple, link iCal privato di Google
-        "meteo": ["Rossano", "Roma"]}
-PERMESSI = {"server": "Accendere e spegnere VM e container", "luci": "Comandare le luci", "altri": "Comandare gli altri computer",
-            "comandabile": "Farsi comandare dagli altri", "admin": "Aprire la configurazione dell'hub"}
+DATA = Path(os.environ.get("HOME_DATA", "/data"))
+BASE = {"server": {"name": "Server", "ip": "", "nodo": "pve", "proxmenux_port": 8008, "token": "", "alerts": {}},
+        "homebridge": {"url": "", "user": "", "password": ""},
+        "jobs": "", "steam": {"key": ""}, "devices": {}, "wifi": [], "password": "",
+        "calendars": {"icloud_user": "", "icloud_password": "", "link": ""},   # Apple app-specific password, Google's private iCal link
+        "weather": ["Rossano", "Roma"]}
+PERMISSIONS = {"server": "Start and stop VMs and containers", "lights": "Control the lights", "others": "Command the other computers",
+            "controllable": "Be commanded by the others", "admin": "Open the hub's configuration"}
 
 
-def scrivi(p, testo, modo=0o600):
+def write(p, text, mode=0o600):
     t = p.with_suffix(".tmp")
-    fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, modo)
+    fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     with os.fdopen(fd, "w") as f:
-        f.write(testo)
+        f.write(text)
     t.replace(p)
 
 
-def scrypt(pw, sale=None):
-    sale = sale or secrets.token_bytes(16)
-    return base64.b64encode(sale).decode() + "$" + base64.b64encode(hashlib.scrypt(pw.encode(), salt=sale, n=2 ** 14, r=8, p=1)).decode()
+def scrypt(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    return base64.b64encode(salt).decode() + "$" + base64.b64encode(hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1)).decode()
 
 
-def controlla_pw(pw, h):
+def check_pw(pw, h):
     return bool(h) and hmac.compare_digest(scrypt(pw, base64.b64decode(h.split("$")[0])), h)
 
 
-class Hub(Casa):
+class Hub(Home):
     def __init__(self):
-        DATI.mkdir(parents=True, exist_ok=True)
-        f = DATI / "casa.json"
+        DATA.mkdir(parents=True, exist_ok=True)
+        f = DATA / "home.json"
+        if migrate.file(f, DATA / "casa.json"):         # the hub's data from before the English rename
+            log("configuration moved to English keys (casa.json.pre-en kept)")
+        if (DATA / "sfondo.jpg").exists() and not (DATA / "background.jpg").exists():
+            (DATA / "sfondo.jpg").rename(DATA / "background.jpg")
         self.c = json.loads(f.read_text()) if f.exists() else {}
         for k, v in BASE.items():
             self.c.setdefault(k, json.loads(json.dumps(v)))
-        self.s, self.ca = {}, DATI / "pve-ca.pem"
-        self.casa_nuova()
-        self.vivi = {}                 # id -> {w, stato, da}
-        self.ia_righe = {}             # id -> righe di uso IA mandate da quel PC
-        self.lavori = {"ok": 0}
-        self.amici, self.amici_msg = {}, ""
-        self.attese, self.n = {}, 0
-        self.sessioni, self.biglietti, self.errori_pw = {}, {}, []
-        self.distribuzioni, self.compiti = {}, set()
-        self.ultima = ""
-        self.certificato()
+        self.s, self.ca = {}, DATA / "pve-ca.pem"
+        self.home_new()
+        self.alive = {}                 # id -> {w, state, since}
+        self.ai_rows = {}             # id -> AI usage rows sent by that PC
+        self.jobs = {"ok": 0}
+        self.friends, self.friends_msg = {}, ""
+        self.expected, self.n = {}, 0
+        self.sessions, self.tickets, self.errors_pw = {}, {}, []
+        self.distros, self.tasks = {}, set()
+        self.last = ""
+        self.certificate()
 
     # -------------------------------------------------------------- configurazione
-    def salva(self):
-        scrivi(DATI / "casa.json", json.dumps(self.c, indent=1, ensure_ascii=False))
+    def save(self):
+        write(DATA / "home.json", json.dumps(self.c, indent=1, ensure_ascii=False))
 
-    def rileva_rete(self):
+    def detect_network(self):
         return self.c["server"]["ip"], "LAN"
 
-    def certificato(self):
-        crt, key = DATI / "hub.crt", DATI / "hub.key"
+    def certificate(self):
+        crt, key = DATA / "hub.crt", DATA / "hub.key"
         if not key.exists():
             subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "7300",
                             "-subj", "/CN=casa-hub", "-keyout", key, "-out", crt], check=True, capture_output=True)
             key.chmod(0o600)
-        ssh = DATI / "id_casa_hub"
+        ssh = DATA / "id_casa_hub"
         if not ssh.exists():
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "casa-hub", "-f", ssh], check=True)
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(crt, key)
-        self.impronta = hashlib.sha256(ssl.PEM_cert_to_DER_cert(crt.read_text())).hexdigest()
+        self.fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(crt.read_text())).hexdigest()
 
-    def tieni(self, co):
-        """asyncio non tiene in vita i compiti lanciati e dimenticati."""
+    def keep(self, co):
+        """asyncio does not keep fire-and-forget tasks alive."""
         t = asyncio.create_task(co)
-        self.compiti.add(t)
-        t.add_done_callback(self.compiti.discard)
+        self.tasks.add(t)
+        t.add_done_callback(self.tasks.discard)
 
     # -------------------------------------------------------------- computer
-    def puo(self, id_, cosa):
-        d = self.c["dispositivi"].get(id_, {})
-        return bool(d.get("approvato") and d.get("permessi", {}).get(cosa))
+    def can(self, id_, what):
+        d = self.c["devices"].get(id_, {})
+        return bool(d.get("approved") and d.get("permissions", {}).get(what))
 
     async def computer(self, r, w):
         id_ = None
@@ -114,497 +119,498 @@ class Hub(Casa):
                 id_ = m.get("id") if m.get("t") == "ciao" else None
                 if not id_ or not re.fullmatch(r"[0-9a-f]{16}", id_):
                     return
-                d = self.c["dispositivi"].get(id_)
+                d = self.c["devices"].get(id_)
                 if not d:
-                    if sum(not x["approvato"] for x in self.c["dispositivi"].values()) >= 20:
+                    if sum(not x["approved"] for x in self.c["devices"].values()) >= 20:
                         return
-                    w.write(col.riga({"t": "registra"}))
+                    w.write(col.row({"t": "record"}))
                     k = json.loads(await r.readline())
-                    if not re.fullmatch(r"[0-9a-f]{64}", k.get("chiave", "")):
+                    if not re.fullmatch(r"[0-9a-f]{64}", k.get("key", "")):
                         return
-                    d = self.c["dispositivi"][id_] = {"nome": str(m.get("nome", id_))[:40], "chiave": k["chiave"], "approvato": False,
-                                                      "permessi": {"luci": True, "comandabile": True}, "ordine": len(self.c["dispositivi"])}
-                    self.salva()
-                    log("nuovo computer in attesa:", d["nome"])
+                    d = self.c["devices"][id_] = {"name": str(m.get("name", id_))[:40], "key": k["key"], "approved": False,
+                                                      "permissions": {"lights": True, "controllable": True}, "order": len(self.c["devices"])}
+                    self.save()
+                    log("new computer waiting:", d["name"])
                 n = secrets.token_hex(16)
-                w.write(col.riga({"t": "sfida", "n": n}))
+                w.write(col.row({"t": "challenge", "n": n}))
                 p = json.loads(await r.readline())
-                if not hmac.compare_digest(str(p.get("h", "")), col.firma(d["chiave"], n)):
-                    w.write(col.riga({"t": "no", "e": "chiave non valida"}))
-                    log("chiave non valida per", d["nome"])
+                if not hmac.compare_digest(str(p.get("h", "")), col.signature(d["key"], n)):
+                    w.write(col.row({"t": "no", "e": "invalid key"}))
+                    log("invalid key for", d["name"])
                     return
-                if not d["approvato"]:
-                    w.write(col.riga({"t": "attesa"}))
+                if not d["approved"]:
+                    w.write(col.row({"t": "waiting"}))
                     return
-            w.write(col.riga({"t": "ok"}))
-            vecchio = self.vivi.get(id_)
-            if vecchio:
-                vecchio["w"].close()
-            io_ = self.vivi[id_] = {"w": w, "stato": {}, "da": time.time(), "versione": str(m.get("versione", ""))[:20]}
-            log("collegato:", d["nome"])
-            w.write(col.riga({"t": "casa", "v": self.fotografia()}))
-            while testo := await asyncio.wait_for(r.readline(), 60):
-                m = json.loads(testo)
-                if m["t"] == "stato":
+            w.write(col.row({"t": "ok"}))
+            old = self.alive.get(id_)
+            if old:
+                old["w"].close()
+            io_ = self.alive[id_] = {"w": w, "state": {}, "since": time.time(), "version": str(m.get("version", ""))[:20]}
+            log("connected:", d["name"])
+            w.write(col.row({"t": "home", "v": self.snapshot()}))
+            while text := await asyncio.wait_for(r.readline(), 60):
+                m = json.loads(text)
+                if m["t"] == "state":
                     v = m["v"]
-                    if "ia" in v:
-                        self.ia_righe[id_] = v.pop("ia")
-                    io_["stato"] = v
-                    d["ultimo"] = int(time.time())
-                    d["fisso"] = {k: v.get(k, "") for k in ("so", "logo", "pannello", "podcast")}   # si vedono anche da spento
-                elif m["t"] == "esito" and m["n"] in self.attese:
-                    f = self.attese.pop(m["n"])
+                    if "ai" in v:
+                        self.ai_rows[id_] = v.pop("ai")
+                    io_["state"] = v
+                    d["last"] = int(time.time())
+                    d["fixed"] = {k: v.get(k, "") for k in ("so", "logo", "panel", "podcast")}   # visible even when off
+                elif m["t"] == "outcome" and m["n"] in self.expected:
+                    f = self.expected.pop(m["n"])
                     if not f.done():
                         f.set_result(m)
-                elif m["t"] in ("cmd", "finestra", "biglietto", "wifi", "box", "sfondo", "steam"):
-                    self.tieni(self.richiesta(id_, m, w))
+                elif m["t"] in ("cmd", "window", "ticket", "wifi", "box", "background", "steam"):
+                    self.keep(self.request(id_, m, w))
         except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
         finally:
-            if self.vivi.get(id_, {}).get("w") is w:
-                del self.vivi[id_]
-                log("scollegato:", self.c["dispositivi"].get(id_, {}).get("nome", id_))
-                self.salva()
+            if self.alive.get(id_, {}).get("w") is w:
+                del self.alive[id_]
+                log("disconnected:", self.c["devices"].get(id_, {}).get("name", id_))
+                self.save()
             w.close()
 
-    async def richiesta(self, da, m, w):
-        r = {"t": "esito", "n": m.get("n"), "e": None}
+    async def request(self, since, m, w):
+        r = {"t": "outcome", "n": m.get("n"), "e": None}
         try:
-            if m["t"] == "biglietto":
-                r["e"] = None if self.puo(da, "admin") else "Questo computer non può configurare l'hub"
+            if m["t"] == "ticket":
+                r["e"] = None if self.can(since, "admin") else "This computer cannot configure the hub"
                 if not r["e"]:
-                    r["v"] = self.biglietto()
-            elif m["t"] == "sfondo":   # l'immagine, per i deckd che la preparano per il box
-                p = DATI / "sfondo.jpg"
+                    r["v"] = self.ticket()
+            elif m["t"] == "background":   # the image, for the deckds that prepare it for the box
+                p = DATA / "background.jpg"
                 r["v"] = base64.b64encode(p.read_bytes()).decode() if p.exists() else ""
-            elif m["t"] == "box":      # chiave e impostazioni del box, uguali su ogni deckd
-                k = str(m.get("chiave", ""))
-                if not re.fullmatch(r"[0-9a-f]{64}", self.c.get("box_chiave", "")) and re.fullmatch(r"[0-9a-f]{64}", k):
-                    self.c["box_chiave"] = k
-                    self.salva()
-                    log("chiave del box da", self.c["dispositivi"][da]["nome"])
+            elif m["t"] == "box":      # box key and settings, the same on every deckd
+                k = str(m.get("key", ""))
+                if not re.fullmatch(r"[0-9a-f]{64}", self.c.get("box_key", "")) and re.fullmatch(r"[0-9a-f]{64}", k):
+                    self.c["box_key"] = k
+                    self.save()
+                    log("box key from", self.c["devices"][since]["name"])
                 imp = m.get("imp")
                 if isinstance(imp, dict):
                     b = self.c.setdefault("box", {})
-                    b.update({x: imp[x] for x in ("lum_box", "spegnimento_s", "lingua", "casa", "fuso", "casa_disp", "pausa_s", "dock_nascoste", "sfondo_si", "orologio", "airplay_s", "vetro_modo") if x in imp})
-                    self.salva()
-                r["v"] = {"chiave": self.c.get("box_chiave", ""), "imp": self.c.get("box", {})}
-            elif m["t"] == "wifi":     # le reti del box: chi lo ospita le legge e aggiunge quelle scelte sul deck
+                    b.update({x: imp[x] for x in ("box_brightness", "shutdown_s", "lang", "home", "timezone", "home_layout", "pause_s", "dock_hidden", "background_si", "clock", "airplay_s", "glass_mode") if x in imp})
+                    self.save()
+                r["v"] = {"key": self.c.get("box_key", ""), "imp": self.c.get("box", {})}
+            elif m["t"] == "wifi":     # the box's networks: whoever hosts it reads them and adds the ones chosen on the deck
                 s = str(m.get("ssid", ""))[:32]
-                if m.get("az") in ("salva", "dimentica") and s:
+                if m.get("act") in ("save", "forget") and s:
                     self.c["wifi"] = [x for x in self.c["wifi"] if x["ssid"] != s]
                     pw = str(m.get("password", ""))
-                    if m["az"] == "salva" and 8 <= len(pw) <= 63:
+                    if m["act"] == "save" and 8 <= len(pw) <= 63:
                         self.c["wifi"].append({"ssid": s, "password": pw})
-                    self.salva()
-                    log("rete WiFi", m["az"], s, "da", self.c["dispositivi"][da]["nome"])
+                    self.save()
+                    log("WiFi network", m["act"], s, "since", self.c["devices"][since]["name"])
                 r["v"] = self.c["wifi"]
-            elif m["t"] == "steam":    # obiettivi e simili: la chiave Steam resta qui
-                k = self.c["steam"]["chiave"]
+            elif m["t"] == "steam":    # achievements and the like: the Steam key stays here
+                k = self.c["steam"]["key"]
                 r["v"] = await asyncio.to_thread(steam.per_un_computer, k, str(m.get("m")), m.get("p") or {}) if k else None
-                r["e"] = None if k else "Manca la chiave Steam nell'hub"
-            elif m["t"] == "finestra" and str(m["k"]).startswith("pc:"):
+                r["e"] = None if k else "The Steam key is missing in the hub"
+            elif m["t"] == "window" and str(m["k"]).startswith("pc:"):
                 a = str(m["k"])[3:]
-                v = self.vivi.get(a)
-                x = await self.gira_a(v, 12, t="finestra", k=m["k"]) if v and self.puo(a, "comandabile") else None
-                r["e"], r["v"] = (x["e"], x.get("v")) if x else ("Quel computer non risponde", None)
-            elif m["t"] == "finestra":
-                r["v"] = await asyncio.to_thread(self.finestra_guest, m["k"])
+                v = self.alive.get(a)
+                x = await self.run_a(v, 12, t="window", k=m["k"]) if v and self.can(a, "controllable") else None
+                r["e"], r["v"] = (x["e"], x.get("v")) if x else ("That computer is not responding", None)
+            elif m["t"] == "window":
+                r["v"] = await asyncio.to_thread(self.window_guest, m["k"])
             else:
-                r["e"] = await self.comando(da, m.get("a"), str(m["az"]), str(m["id"]), str(m["val"]))
+                r["e"] = await self.command(since, m.get("a"), str(m["act"]), str(m["id"]), str(m["val"]))
         except Exception as e:
-            log("richiesta", m.get("t"), repr(e))
-            r["e"] = "Non riuscito"
-        w.write(col.riga(r))
+            log("request", m.get("t"), repr(e))
+            r["e"] = "Failed"
+        w.write(col.row(r))
 
-    async def gira_a(self, v, sec, **m):
-        """Una richiesta a un computer collegato: la sua risposta, o None se non arriva."""
+    async def run_a(self, v, sec, **m):
+        """A request to a connected computer: its reply, or None if it does not arrive."""
         self.n += 1
         n, f = self.n, asyncio.get_running_loop().create_future()
-        self.attese[n] = f
-        v["w"].write(col.riga({**m, "n": n}))
+        self.expected[n] = f
+        v["w"].write(col.row({**m, "n": n}))
         try:
             return await asyncio.wait_for(f, sec)
         except asyncio.TimeoutError:
             return None
         finally:
-            self.attese.pop(n, None)
+            self.expected.pop(n, None)
 
-    async def comando(self, da, a, az, id_, val):
-        """Un comando per la casa (a = None) o per un altro computer, se chi lo chiede puo'."""
-        nome = self.c["dispositivi"].get(da, {}).get("nome", "pagina")
+    async def command(self, since, a, act, id_, val):
+        """A command for the house (a = None) or for another computer, if the requester may."""
+        name = self.c["devices"].get(since, {}).get("name", "page")
         if a:
-            if da and not self.puo(da, "altri"):
-                return "Questo computer non può comandare gli altri"
-            if not self.puo(a, "comandabile"):
-                return "Quel computer non accetta comandi"
-            v = self.vivi.get(a)
+            if since and not self.can(since, "others"):
+                return "This computer cannot command the others"
+            if not self.can(a, "controllable"):
+                return "That computer does not accept commands"
+            v = self.alive.get(a)
             if not v:
-                return "Quel computer è spento"
-            log("comando", nome, "->", self.c["dispositivi"][a]["nome"], az, id_)
-            m = await self.gira_a(v, 30, t="cmd", az=az, id=id_, val=val)
-            return m.get("e") if m else "Quel computer non risponde"
-        if da and not self.puo(da, "server" if az.startswith("guest_") else "luci"):
-            return "Questo computer non ha il permesso"
-        log("comando", nome, az, id_, val)
-        e = await asyncio.to_thread(self.comando_casa, az, id_, val)
-        await asyncio.to_thread(self.server if az.startswith("guest_") else self.luci_raccogli)
+                return "That computer is off"
+            log("command", name, "->", self.c["devices"][a]["name"], act, id_)
+            m = await self.run_a(v, 30, t="cmd", act=act, id=id_, val=val)
+            return m.get("e") if m else "That computer is not responding"
+        if since and not self.can(since, "server" if act.startswith("guest_") else "lights"):
+            return "This computer does not have the permission"
+        log("command", name, act, id_, val)
+        e = await asyncio.to_thread(self.command_home, act, id_, val)
+        await asyncio.to_thread(self.server if act.startswith("guest_") else self.lights_collect)
         return e
 
-    # -------------------------------------------------------------- fotografia della casa, uguale per tutti
-    def fotografia(self):
-        disp = [{"id": i, "nome": d["nome"], "ordine": d.get("ordine", 0), "vivo": i in self.vivi, "ultimo": d.get("ultimo", 0),
-                 "comandabile": self.puo(i, "comandabile"), "stato": self.vivi.get(i, {}).get("stato") or d.get("fisso", {})}
-                for i, d in self.c["dispositivi"].items() if d["approvato"]]
-        return {"s": {**self.s, "srv_nome": self.c["server"]["nome"]}, "guest": self.guest, "extra": self.extra, "luci": self.luci,
-                "ia": {**ia.riassunto([r for v in self.ia_righe.values() for r in v]), "lavori": self.lavori}, "amici": self.amici,
-                "eventi": getattr(self, "eventi", []), "meteo": self.c.get("meteo", BASE["meteo"]),
-                "dispositivi": sorted(disp, key=lambda d: d["ordine"])}
+    # -------------------------------------------------------------- snapshot of the house, the same for everyone
+    def snapshot(self):
+        disp = [{"id": i, "name": d["name"], "order": d.get("order", 0), "alive": i in self.alive, "last": d.get("last", 0),
+                 "controllable": self.can(i, "controllable"), "state": self.alive.get(i, {}).get("state") or d.get("fixed", {})}
+                for i, d in self.c["devices"].items() if d["approved"]]
+        return {"s": {**self.s, "srv_name": self.c["server"]["name"]}, "guest": self.guest, "extra": self.extra, "lights": self.lights,
+                "ai": {**ai.summary([r for v in self.ai_rows.values() for r in v]), "jobs": self.jobs}, "friends": self.friends,
+                "events": getattr(self, "events", []), "weather": self.c.get("weather", BASE["weather"]),
+                "devices": sorted(disp, key=lambda d: d["order"])}
 
-    async def diffondi(self):
-        ultimo = 0
+    async def broadcast(self):
+        last = 0
         while True:
             await asyncio.sleep(1)
-            v = self.fotografia()
+            v = self.snapshot()
             t = json.dumps(v, sort_keys=True)
-            if t == self.ultima and time.time() - ultimo < 15:
+            if t == self.last and time.time() - last < 15:
                 continue
-            self.ultima, ultimo = t, time.time()
-            b = col.riga({"t": "casa", "v": v})
-            for x in list(self.vivi.values()):
-                if x["w"].transport.get_write_buffer_size() < 1 << 20:      # chi non legge non deve gonfiare la memoria
+            self.last, last = t, time.time()
+            b = col.row({"t": "home", "v": v})
+            for x in list(self.alive.values()):
+                if x["w"].transport.get_write_buffer_size() < 1 << 20:      # whoever does not read must not swell the memory
                     x["w"].write(b)
 
-    def leggi_lavori(self):
-        """Compiti e modelli da agent-dashboard."""
+    def read_jobs(self):
+        """Jobs and models from agent-dashboard."""
         try:
-            with urllib.request.urlopen(self.c["lavori"].rstrip("/") + "/api/jobs", timeout=10) as r:
+            with urllib.request.urlopen(self.c["jobs"].rstrip("/") + "/api/jobs", timeout=10) as r:
                 j = json.loads(r.read())
         except (OSError, ValueError):
-            self.lavori = {"ok": 0}
+            self.jobs = {"ok": 0}
             return
         g = sorted(j.get("jobs", []), key=lambda x: -(x.get("end") or x.get("start") or x.get("mtime") or 0))
-        self.lavori = {"ok": 1, "corso": j.get("running", 0), "coda": j.get("queued", 0),
-                       "fermi": sum(x.get("state") == "fermo" for x in g), "fatti": sum(x.get("state") == "fatto" for x in g),
-                       "ultimi": [{"titolo": str(x.get("title", ""))[:80], "stato": x.get("state", ""), "modello": x.get("last_model", "")} for x in g[:6]]}
+        st = lambda x: {"fatto": "done", "fermo": "stuck", "in corso": "running", "in coda": "queued"}.get(x.get("state", ""), x.get("state", ""))   # agent-dashboard's own (Italian) states
+        self.jobs = {"ok": 1, "progress": j.get("running", 0), "queue": j.get("queued", 0),
+                     "stopped": sum(st(x) == "stuck" for x in g), "finished": sum(st(x) == "done" for x in g),
+                     "last": [{"title": str(x.get("title", ""))[:80], "state": st(x), "model": x.get("last_model", "")} for x in g[:6]]}
 
-    def leggi_calendari(self):
-        """iCloud (CalDAV) e Google (link iCal): gli eventi dei prossimi 14 giorni, per i deckd (che aggiungono quelli di KDE)."""
-        c = self.c.setdefault("calendari", dict(BASE["calendari"]))
+    def read_calendars(self):
+        """iCloud (CalDAV) and Google (iCal link): the events of the next 14 days, for the deckds (which add their own)."""
+        c = self.c.setdefault("calendars", dict(BASE["calendars"]))
         locale = widget.datetime.now().astimezone().tzinfo
-        da = widget.datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
-        a = da + widget.timedelta(days=14)
+        since = widget.datetime.now(locale).replace(hour=0, minute=0, second=0, microsecond=0)
+        a = since + widget.timedelta(days=14)
         ev, msg = [], []
-        if c.get("icloud_utente") and c.get("icloud_password"):
+        if c.get("icloud_user") and c.get("icloud_password"):
             try:
-                for nome, ics in widget.caldav(c["icloud_utente"], c["icloud_password"], da=da, a=a):
-                    ev += widget.eventi_ics(ics, nome, da, a, locale)
+                for name, ics in widget.caldav(c["icloud_user"], c["icloud_password"], since=since, a=a):
+                    ev += widget.events_ics(ics, name, since, a, locale)
             except Exception as e:
-                msg.append("iCloud: Apple ID o password per le app non accettati" if getattr(e, "code", 0) in (401, 403)
-                           else f"iCloud non risponde ({getattr(e, 'code', e.__class__.__name__)})")
+                msg.append("iCloud: Apple ID or app-specific password not accepted" if getattr(e, "code", 0) in (401, 403)
+                           else f"iCloud does not answer ({getattr(e, 'code', e.__class__.__name__)})")
         if c.get("link"):
             try:
-                ev += widget.eventi_ics(widget.Calendario().leggi(c["link"]), "Google", da, a, locale)
+                ev += widget.events_ics(widget.Calendar().read(c["link"]), "Google", since, a, locale)
             except Exception as e:
                 msg.append(f"Google: {e.__class__.__name__}")
-        self.eventi, self.cal_msg = widget.eventi_json(ev), " · ".join(msg)
+        self.events, self.cal_msg = widget.events_json(ev), " · ".join(msg)
 
-    def leggi_amici(self):
-        """Gli amici in gioco dell'account Steam dei computer collegati."""
-        k = self.c["steam"]["chiave"]
-        io_ = next((v["stato"]["steam_id"] for v in list(self.vivi.values()) if v["stato"].get("steam_id")), "")
+    def read_friends(self):
+        """The friends in game of the Steam account of the connected computers."""
+        k = self.c["steam"]["key"]
+        io_ = next((v["state"]["steam_id"] for v in list(self.alive.values()) if v["state"].get("steam_id")), "")
         if not k or not io_:
-            self.amici, self.amici_msg = {}, "Nessun computer con Steam collegato" if k else ""
+            self.friends, self.friends_msg = {}, "No computer with Steam connected" if k else ""
             return
-        self.amici, e = steam.amici_in_gioco(k, io_)
-        self.amici_msg = e or ""
+        self.friends, e = steam.friends_in_game(k, io_)
+        self.friends_msg = e or ""
 
-    async def ogni(self, f, sec):
+    async def every(self, f, sec):
         while True:
             try:
                 await asyncio.to_thread(f)
             except Exception as e:
-                log(f.__name__, "errore:", repr(e))
+                log(f.__name__, "error:", repr(e))
             await asyncio.sleep(sec)
 
-    # -------------------------------------------------------------- distribuzione di deckd
-    def pacchetto(self):
-        """tar.gz del codice di deckd e la sua versione."""
+    # -------------------------------------------------------------- deckd deployment
+    def package(self):
+        """tar.gz of deckd's code and its version."""
         b = io.BytesIO()
         with tarfile.open(fileobj=b, mode="w:gz") as t:
-            for f in col.moduli(CODICE):
+            for f in col.modules(CODE):
                 t.add(f, f.name)
-        return b.getvalue(), col.versione(CODICE)
+        return b.getvalue(), col.version(CODE)
 
-    async def ssh(self, dest, comando, dati=b"", attesa=60):
+    async def ssh(self, dest, command, data=b"", waiting=60):
         p = await asyncio.create_subprocess_exec(
-            "ssh", "-i", str(DATI / "id_casa_hub"), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-            "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={DATI / 'known_hosts'}", dest, "sh -c " + shlex.quote(comando),      # la shell di chi entra puo' essere fish
+            "ssh", "-i", str(DATA / "id_casa_hub"), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+            "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={DATA / 'known_hosts'}", dest, "sh -c " + shlex.quote(command),      # the shell of whoever logs in may be fish
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         try:
-            out, _ = await asyncio.wait_for(p.communicate(dati), attesa)
+            out, _ = await asyncio.wait_for(p.communicate(data), waiting)
         except asyncio.TimeoutError:
             p.kill()
-            return 124, "tempo scaduto"
+            return 124, "time out"
         return p.returncode, out.decode(errors="replace").strip()
 
-    async def distribuisci(self, dest):
-        """Installa o aggiorna deckd: controllo, copia, avvio, verifica; se non si ricollega torna alla versione di prima."""
-        L = self.distribuzioni[dest] = {"righe": [], "fine": None}
-        di = lambda t: (L["righe"].append(t), log("distribuzione", dest, t))
+    async def deploy(self, dest):
+        """Installs or updates deckd: check, copy, start, verify; if it does not reconnect it goes back to the previous version."""
+        L = self.distros[dest] = {"rows": [], "end": None}
+        di = lambda t: (L["rows"].append(t), log("distribuzione", dest, t))
         try:
             rc, out = await self.ssh(dest, "python3 -c 'import sys; print(sys.version_info[:2] >= (3, 10))'; systemctl --user is-system-running; "
                                            "cat ~/.config/carplay-deck/dispositivo.json 2>/dev/null")
-            righe = out.splitlines()
+            rows = out.splitlines()
             if rc == 255:
-                raise RuntimeError("SSH non riuscito: la chiave dell'hub è autorizzata su quella macchina?")
-            if "True" not in righe[:1]:
-                raise RuntimeError("Serve Python 3.10 o più recente")
-            if not any(x in ("running", "degraded") for x in righe[1:2]):
-                raise RuntimeError("Servono i servizi utente di systemd")
-            di("Macchina compatibile")
+                raise RuntimeError("SSH failed: is the hub's key authorized on that machine?")
+            if "True" not in rows[:1]:
+                raise RuntimeError("Python 3.10 or newer is needed")
+            if not any(x in ("running", "degraded") for x in rows[1:2]):
+                raise RuntimeError("systemd user services are needed")
+            di("Compatible machine")
             try:
-                ident = json.loads(righe[-1])
-                nuovo = False
+                ident = json.loads(rows[-1])
+                new = False
             except ValueError:
-                ident, nuovo = {"id": secrets.token_hex(8), "chiave": secrets.token_hex(32)}, True
-            tar, ver = self.pacchetto()
-            d = self.c["dispositivi"].setdefault(ident["id"], {"nome": dest.split("@")[-1], "chiave": ident["chiave"], "permessi":
-                                                               {"luci": True, "comandabile": True}, "ordine": len(self.c["dispositivi"])})
-            d["approvato"], d["ssh"] = True, dest
-            self.salva()
-            if nuovo:
-                conf = json.dumps({"hub": {"indirizzi": [x for x in os.environ.get("HUB_INDIRIZZI", "").split(",") if x], "porta": 8771, "impronta": self.impronta}})
+                ident, new = {"id": secrets.token_hex(8), "key": secrets.token_hex(32)}, True
+            tar, ver = self.package()
+            d = self.c["devices"].setdefault(ident["id"], {"name": dest.split("@")[-1], "key": ident["key"], "permissions":
+                                                               {"lights": True, "controllable": True}, "order": len(self.c["devices"])})
+            d["approved"], d["ssh"] = True, dest
+            self.save()
+            if new:
+                conf = json.dumps({"hub": {"addresses": [x for x in os.environ.get("HUB_ADDRESSES", "").split(",") if x], "port": 8771, "fingerprint": self.fingerprint}})
                 rc, out = await self.ssh(dest, "umask 077; mkdir -p ~/.config/carplay-deck; cd ~/.config/carplay-deck; IFS= read -r a; IFS= read -r b; "
                                                "printf %s \"$a\" > dispositivo.json; [ -e config.json ] || printf %s \"$b\" > config.json",
                                          (json.dumps(ident) + "\n" + conf + "\n").encode())
                 if rc:
-                    raise RuntimeError("Configurazione non scritta: " + out[-200:])
-            rc, out = await self.ssh(dest, "set -e; D=~/.local/share/casa-deck; mkdir -p $D; rm -rf $D/app.nuovo; mkdir $D/app.nuovo; "
-                                           "tar xzf - -C $D/app.nuovo; python3 -m py_compile $D/app.nuovo/deckd.py; echo " + ver + " > $D/app.nuovo/VERSIONE", tar)
+                    raise RuntimeError("Configuration not written: " + out[-200:])
+            rc, out = await self.ssh(dest, "set -e; D=~/.local/share/casa-deck; mkdir -p $D; rm -rf $D/app.new; mkdir $D/app.new; "
+                                           "tar xzf - -C $D/app.new; python3 -m py_compile $D/app.new/deckd.py; echo " + ver + " > $D/app.new/VERSION", tar)
             if rc:
-                raise RuntimeError("Copia non riuscita: " + out[-200:])
-            di(f"Copiata la versione {ver}")
-            unita = (QUI / "casa-deckd.service").read_bytes()
-            adesso = time.time()
+                raise RuntimeError("Copy failed: " + out[-200:])
+            di(f"Copied version {ver}")
+            unit = (HERE / "casa-deckd.service").read_bytes()
+            current_time = time.time()
             rc, out = await self.ssh(dest, "set -e; D=~/.local/share/casa-deck; U=~/.config/systemd/user; mkdir -p $U; cat > $U/casa-deckd.service; "
-                                           "rm -rf $D/app.prec; [ ! -d $D/app ] || mv $D/app $D/app.prec; mv $D/app.nuovo $D/app; "
+                                           "rm -rf $D/app.prev; [ ! -d $D/app ] || mv $D/app $D/app.prev; mv $D/app.new $D/app; "
                                            "systemctl --user disable --now carplay-deckd.service 2>/dev/null || true; "
                                            "systemctl --user daemon-reload; systemctl --user enable -q casa-deckd; systemctl --user restart casa-deckd; "
-                                           # senza una sessione grafica i servizi dell'utente si fermano quando si esce da SSH
-                                           "systemctl --user -q is-active graphical-session.target || loginctl enable-linger || echo SENZA-LINGER", unita)
+                                           # without a graphical session the user's services stop when SSH exits
+                                           "systemctl --user -q is-active graphical-session.target || loginctl enable-linger || echo NO-LINGER", unit)
             if rc:
-                raise RuntimeError("Avvio non riuscito: " + out[-200:])
+                raise RuntimeError("Start failed: " + out[-200:])
             if "SENZA-LINGER" in out:
-                di("Attenzione: deckd si fermerà alla chiusura di SSH. Su quella macchina serve: sudo loginctl enable-linger")
+                di("Warning: deckd will stop when SSH closes. That machine needs: sudo loginctl enable-linger")
             for _ in range(40):
                 await asyncio.sleep(1)
-                v = self.vivi.get(ident["id"])
-                if v and v["da"] > adesso and v["versione"] == ver:
-                    di("Si è collegato con la versione nuova")
-                    L["fine"] = "ok"
+                v = self.alive.get(ident["id"])
+                if v and v["since"] > current_time and v["version"] == ver:
+                    di("It connected with the new version")
+                    L["end"] = "ok"
                     return
             _, reg = await self.ssh(dest, "journalctl --user -u casa-deckd -n 6 --no-pager -o cat")
-            di("Non si è collegato. Ultime righe: " + reg[-400:])
-            rc, _ = await self.ssh(dest, "D=~/.local/share/casa-deck; [ -d $D/app.prec ] && rm -rf $D/app && mv $D/app.prec $D/app && "
+            di("It did not connect. Last lines: " + reg[-400:])
+            rc, _ = await self.ssh(dest, "D=~/.local/share/casa-deck; [ -d $D/app.prev ] && rm -rf $D/app && mv $D/app.prev $D/app && "
                                          "systemctl --user restart casa-deckd")
-            raise RuntimeError("Rimessa la versione di prima" if rc == 0 else "Non c'era una versione precedente da rimettere")
+            raise RuntimeError("Previous version restored" if rc == 0 else "There was no previous version to restore")
         except Exception as e:
             di(str(e) if isinstance(e, RuntimeError) else repr(e))
-            L["fine"] = "errore"
+            L["end"] = "error"
 
-    # -------------------------------------------------------------- pagina
-    def biglietto(self):
-        """Indirizzo d'ingresso valido una volta sola per due minuti."""
-        ora = time.time()
-        self.biglietti = {k: t for k, t in self.biglietti.items() if t > ora}
+    # -------------------------------------------------------------- page
+    def ticket(self):
+        """Entry address valid only once for two minutes."""
+        now = time.time()
+        self.tickets = {k: t for k, t in self.tickets.items() if t > now}
         b = secrets.token_urlsafe(32)
-        self.biglietti[b] = ora + 120
-        return "/entra?b=" + b
+        self.tickets[b] = now + 120
+        return "/enter?b=" + b
 
-    def apri_sessione(self, risposta):
+    def open_session(self, reply):
         t = secrets.token_urlsafe(32)
-        self.sessioni[hashlib.sha256(t.encode()).hexdigest()] = time.time() + 30 * 86400
-        risposta.set_cookie("casa", t, max_age=30 * 86400, httponly=True, secure=True, samesite="Strict")
-        return risposta
+        self.sessions[hashlib.sha256(t.encode()).hexdigest()] = time.time() + 30 * 86400
+        reply.set_cookie("home", t, max_age=30 * 86400, httponly=True, secure=True, samesite="Strict")
+        return reply
 
     @web.middleware
-    async def guardia(self, request, handler):
+    async def guard(self, request, handler):
         req = request
-        t = hashlib.sha256(req.cookies.get("casa", "").encode()).hexdigest()
-        dentro = self.sessioni.get(t, 0) > time.time()
-        if req.path not in ("/", "/entra", "/api/entra", "/ingresso.js", "/stile.css") and not dentro:
-            return web.json_response({"e": "Accesso scaduto"}, status=401)
+        t = hashlib.sha256(req.cookies.get("home", "").encode()).hexdigest()
+        inside = self.sessions.get(t, 0) > time.time()
+        if req.path not in ("/", "/enter", "/api/enter", "/entry.js", "/style.css") and not inside:
+            return web.json_response({"e": "Access expired"}, status=401)
         if req.method == "POST" and req.headers.get("Origin", "").split("://")[-1] != req.host:
-            return web.json_response({"e": "Richiesta da un altro sito"}, status=403)
-        req["dentro"] = dentro
+            return web.json_response({"e": "Request from another site"}, status=403)
+        req["inside"] = inside
         r = await handler(req)
         r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
                           "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'none'"})
         return r
 
     def app(self):
-        a = web.Application(middlewares=[self.guardia], client_max_size=1 << 21)   # lo sfondo del box arriva gia' ridotto (JPEG 1024x600)
-        a.add_routes([web.get("/", self.w_pagina), web.get("/{f:pagina.js|ingresso.js|stile.css}", self.w_file), web.get("/entra", self.w_biglietto), web.get("/sfondo.jpg", self.w_sfondo), web.post("/api/entra", self.w_entra),
-                      web.get("/api/stato", self.w_stato), web.post("/api/{cosa}", self.w_azione)])
+        a = web.Application(middlewares=[self.guard], client_max_size=1 << 21)   # the box background arrives already reduced (JPEG 1024x600)
+        a.add_routes([web.get("/", self.w_page), web.get("/{f:page.js|entry.js|style.css}", self.w_file), web.get("/enter", self.w_ticket), web.get("/background.jpg", self.w_background), web.post("/api/enter", self.w_enter),
+                      web.get("/api/state", self.w_state), web.post("/api/{what}", self.w_action)])
         return a
 
-    async def w_pagina(self, req):
-        return web.FileResponse(QUI / ("pagina.html" if req["dentro"] else "ingresso.html"))
+    async def w_page(self, req):
+        return web.FileResponse(HERE / ("page.html" if req["inside"] else "entry.html"))
 
     async def w_file(self, req):
-        return web.FileResponse(QUI / req.match_info["f"])
+        return web.FileResponse(HERE / req.match_info["f"])
 
-    async def w_biglietto(self, req):
-        if self.biglietti.pop(req.query.get("b", ""), 0) < time.time():
-            return web.Response(status=403, text="Questo collegamento è scaduto: aprine uno nuovo dal computer.")
-        # una pagina ponte e non un rinvio: col cookie Strict il rinvio partirebbe senza sessione
-        return self.apri_sessione(web.Response(content_type="text/html", text='<meta http-equiv="refresh" content="0;url=/">'))
+    async def w_ticket(self, req):
+        if self.tickets.pop(req.query.get("b", ""), 0) < time.time():
+            return web.Response(status=403, text="This link has expired: open a new one from the computer.")
+        # a bridge page and not a redirect: with the Strict cookie the redirect would leave without a session
+        return self.open_session(web.Response(content_type="text/html", text='<meta http-equiv="refresh" content="0;url=/">'))
 
-    async def w_entra(self, req):
-        ora = time.time()
-        self.errori_pw = [t for t in self.errori_pw if t > ora - 300]
-        if len(self.errori_pw) >= 8:
-            return web.json_response({"e": "Troppi tentativi: riprova tra cinque minuti"}, status=429)
+    async def w_enter(self, req):
+        now = time.time()
+        self.errors_pw = [t for t in self.errors_pw if t > now - 300]
+        if len(self.errors_pw) >= 8:
+            return web.json_response({"e": "Too many attempts: try again in five minutes"}, status=429)
         d = await req.json()
-        if not await asyncio.to_thread(controlla_pw, str(d.get("password", ""))[:200], self.c["password"]):
-            self.errori_pw.append(ora)
-            return web.json_response({"e": "Password sbagliata" if self.c["password"] else "Password non ancora scelta: entra dal computer"}, status=403)
-        return self.apri_sessione(web.json_response({}))
+        if not await asyncio.to_thread(check_pw, str(d.get("password", ""))[:200], self.c["password"]):
+            self.errors_pw.append(now)
+            return web.json_response({"e": "Password sbagliata" if self.c["password"] else "Password not chosen yet: log in from the computer"}, status=403)
+        return self.open_session(web.json_response({}))
 
-    async def w_stato(self, req):
-        f = self.fotografia()
-        disp = [{"id": i, **{k: v for k, v in d.items() if k != "chiave"}, "vivo": i in self.vivi, "versione": self.vivi.get(i, {}).get("versione", ""),
-                 "stato": self.vivi.get(i, {}).get("stato", {})} for i, d in self.c["dispositivi"].items()]
+    async def w_state(self, req):
+        f = self.snapshot()
+        disp = [{"id": i, **{k: v for k, v in d.items() if k != "key"}, "alive": i in self.alive, "version": self.alive.get(i, {}).get("version", ""),
+                 "state": self.alive.get(i, {}).get("state", {})} for i, d in self.c["devices"].items()]
         hb = self.c["homebridge"]
-        return web.json_response({**f, "dispositivi": sorted(disp, key=lambda d: d.get("ordine", 0)), "permessi": PERMESSI,
-                                  "homebridge": {"url": hb["url"], "utente": hb["utente"], "ha_password": bool(hb["password"])},
-                                  "steam": {"ha_chiave": bool(self.c["steam"]["chiave"]), "msg": self.amici_msg},
-                                  "calendari": {"icloud_utente": self.c.get("calendari", {}).get("icloud_utente", ""),
-                                                "ha_password": bool(self.c.get("calendari", {}).get("icloud_password")),
-                                                "ha_link": bool(self.c.get("calendari", {}).get("link")),
-                                                "msg": getattr(self, "cal_msg", ""), "n": len(getattr(self, "eventi", []))},
-                                  "meteo": self.c.get("meteo", BASE["meteo"]),
+        return web.json_response({**f, "devices": sorted(disp, key=lambda d: d.get("order", 0)), "permissions": PERMISSIONS,
+                                  "homebridge": {"url": hb["url"], "user": hb["user"], "ha_password": bool(hb["password"])},
+                                  "steam": {"ha_key": bool(self.c["steam"]["key"]), "msg": self.friends_msg},
+                                  "calendars": {"icloud_user": self.c.get("calendars", {}).get("icloud_user", ""),
+                                                "ha_password": bool(self.c.get("calendars", {}).get("icloud_password")),
+                                                "ha_link": bool(self.c.get("calendars", {}).get("link")),
+                                                "msg": getattr(self, "cal_msg", ""), "n": len(getattr(self, "events", []))},
+                                  "weather": self.c.get("weather", BASE["weather"]),
                                   "wifi": [w["ssid"] for w in self.c["wifi"]], "ha_password": bool(self.c["password"]),
-                                  "sfondo": self.c.get("box", {}).get("sfondo", ""),
-                                  "chiave_ssh": (DATI / "id_casa_hub.pub").read_text().strip(), "versione": self.pacchetto()[1],
-                                  "distribuzioni": self.distribuzioni})
+                                  "background": self.c.get("box", {}).get("background", ""),
+                                  "key_ssh": (DATA / "id_casa_hub.pub").read_text().strip(), "version": self.package()[1],
+                                  "distros": self.distros})
 
-    async def w_sfondo(self, req):
-        p = DATI / "sfondo.jpg"
+    async def w_background(self, req):
+        p = DATA / "background.jpg"
         return web.FileResponse(p, headers={"Cache-Control": "no-store"}) if p.exists() else web.Response(status=404)
 
-    async def w_azione(self, req):
-        d, cosa = await req.json(), req.match_info["cosa"]
-        testo = lambda k, n=100: str(d.get(k, "")).strip()[:n]
+    async def w_action(self, req):
+        d, what = await req.json(), req.match_info["what"]
+        text = lambda k, n=100: str(d.get(k, "")).strip()[:n]
         e = None
-        if cosa == "dispositivo":
-            x = self.c["dispositivi"].get(testo("id"))
+        if what == "dispositivo":
+            x = self.c["devices"].get(text("id"))
             if not x:
-                return web.json_response({"e": "Computer sconosciuto"}, status=404)
-            if d.get("azione") == "elimina":
-                v = self.vivi.get(testo("id"))
+                return web.json_response({"e": "Unknown computer"}, status=404)
+            if d.get("action") == "elimina":
+                v = self.alive.get(text("id"))
                 if v:
                     v["w"].close()
-                del self.c["dispositivi"][testo("id")]
-                self.ia_righe.pop(testo("id"), None)
+                del self.c["devices"][text("id")]
+                self.ai_rows.pop(text("id"), None)
             else:
-                x["approvato"] = bool(d.get("approvato", x["approvato"]))
-                x["nome"] = testo("nome", 40) or x["nome"]
-                if isinstance(d.get("permessi"), dict):
-                    x["permessi"] = {k: bool(d["permessi"].get(k)) for k in PERMESSI}
-                if d.get("sposta") in (-1, 1):
-                    o = sorted(self.c["dispositivi"], key=lambda k: self.c["dispositivi"][k].get("ordine", 0))
-                    i = o.index(testo("id"))
-                    j = max(0, min(len(o) - 1, i + d["sposta"]))
+                x["approved"] = bool(d.get("approved", x["approved"]))
+                x["name"] = text("name", 40) or x["name"]
+                if isinstance(d.get("permissions"), dict):
+                    x["permissions"] = {k: bool(d["permissions"].get(k)) for k in PERMISSIONS}
+                if d.get("move") in (-1, 1):
+                    o = sorted(self.c["devices"], key=lambda k: self.c["devices"][k].get("order", 0))
+                    i = o.index(text("id"))
+                    j = max(0, min(len(o) - 1, i + d["move"]))
                     o[i], o[j] = o[j], o[i]
                     for n, k in enumerate(o):
-                        self.c["dispositivi"][k]["ordine"] = n
-        elif cosa == "homebridge":
+                        self.c["devices"][k]["order"] = n
+        elif what == "homebridge":
             h = self.c["homebridge"]
-            if not re.match(r"https?://", testo("url")):
-                return web.json_response({"e": "L'indirizzo deve iniziare con http://"}, status=400)
-            h["url"], h["utente"] = testo("url"), testo("utente")
+            if not re.match(r"https?://", text("url")):
+                return web.json_response({"e": "The address must start with http://"}, status=400)
+            h["url"], h["user"] = text("url"), text("user")
             if d.get("password"):
                 h["password"] = str(d["password"])[:200]
             self.hb_token = None
-            await asyncio.to_thread(self.luci_raccogli)
-            e = None if self.s["luci_ok"] else self.s["luci_msg"]
-        elif cosa == "steam":
-            k = testo("chiave")
+            await asyncio.to_thread(self.lights_collect)
+            e = None if self.s["lights_ok"] else self.s["lights_msg"]
+        elif what == "steam":
+            k = text("key")
             if k and not re.fullmatch(r"[0-9A-Fa-f]{32}", k):
-                return web.json_response({"e": "La chiave ha 32 caratteri, da 0 a 9 e da A a F"}, status=400)
-            self.c["steam"]["chiave"] = k
-            await asyncio.to_thread(self.leggi_amici)
-            e = self.amici_msg or None
-        elif cosa == "calendari":    # campi vuoti: resta quello salvato; "togli" li cancella
-            c = self.c.setdefault("calendari", dict(BASE["calendari"]))
-            if d.get("azione") == "togli":
-                c.update(icloud_utente="", icloud_password="", link="")
+                return web.json_response({"e": "The key has 32 characters, 0 to 9 and A to F"}, status=400)
+            self.c["steam"]["key"] = k
+            await asyncio.to_thread(self.read_friends)
+            e = self.friends_msg or None
+        elif what == "calendars":    # empty fields: the saved value stays; "remove" deletes them
+            c = self.c.setdefault("calendars", dict(BASE["calendars"]))
+            if d.get("action") == "remove":
+                c.update(icloud_user="", icloud_password="", link="")
             else:
-                c["icloud_utente"] = testo("utente") or c.get("icloud_utente", "")
-                if testo("password"):
-                    c["icloud_password"] = testo("password")
-                if testo("link", 400):
-                    if not testo("link", 400).startswith(("https://", "webcal://")):
-                        return web.json_response({"e": "Il link deve cominciare con https:// o webcal://"}, status=400)
-                    c["link"] = testo("link", 400)
-            await asyncio.to_thread(self.leggi_calendari)
+                c["icloud_user"] = text("user") or c.get("icloud_user", "")
+                if text("password"):
+                    c["icloud_password"] = text("password")
+                if text("link", 400):
+                    if not text("link", 400).startswith(("https://", "webcal://")):
+                        return web.json_response({"e": "The link must start with https:// or webcal://"}, status=400)
+                    c["link"] = text("link", 400)
+            await asyncio.to_thread(self.read_calendars)
             e = self.cal_msg or None
-        elif cosa == "meteo":
-            l = [x.strip()[:40] for x in testo("luoghi", 300).split(",") if x.strip()][:6]
+        elif what == "weather":
+            l = [x.strip()[:40] for x in text("places", 300).split(",") if x.strip()][:6]
             if not l:
-                return web.json_response({"e": "Scrivi almeno un luogo"}, status=400)
-            self.c["meteo"] = l
-        elif cosa == "sfondo":     # lo sfondo del box a schermo fermo: la pagina lo manda gia' ridotto a 1024x600
-            p = DATI / "sfondo.jpg"
-            if d.get("azione") == "togli":
+                return web.json_response({"e": "Write at least one place"}, status=400)
+            self.c["weather"] = l
+        elif what == "background":     # the box background when idle: the page sends it already reduced to 1024x600
+            p = DATA / "background.jpg"
+            if d.get("action") == "remove":
                 p.unlink(missing_ok=True)
-                self.c.setdefault("box", {})["sfondo"] = ""
+                self.c.setdefault("box", {})["background"] = ""
             else:
                 try:
-                    dati = base64.b64decode(str(d.get("dati", "")), validate=True)
+                    data = base64.b64decode(str(d.get("data", "")), validate=True)
                 except ValueError:
-                    dati = b""
-                if not dati.startswith(b"\xff\xd8") or len(dati) > 1_500_000:
-                    return web.json_response({"e": "Serve un'immagine JPEG fino a 1,5 MB"}, status=400)
-                p.write_bytes(dati)
-                self.c.setdefault("box", {})["sfondo"] = hashlib.sha256(dati).hexdigest()[:12]
-                log("sfondo del box nuovo", self.c["box"]["sfondo"])
-        elif cosa == "wifi":
-            s = testo("ssid", 32)
+                    data = b""
+                if not data.startswith(b"\xff\xd8") or len(data) > 1_500_000:
+                    return web.json_response({"e": "A JPEG image up to 1.5 MB is needed"}, status=400)
+                p.write_bytes(data)
+                self.c.setdefault("box", {})["background"] = hashlib.sha256(data).hexdigest()[:12]
+                log("new box background", self.c["box"]["background"])
+        elif what == "wifi":
+            s = text("ssid", 32)
             self.c["wifi"] = [w for w in self.c["wifi"] if w["ssid"] != s]
-            if d.get("azione") != "elimina":
+            if d.get("action") != "elimina":
                 pw = str(d.get("password", ""))
                 if not s or not (8 <= len(pw) <= 63):
-                    return web.json_response({"e": "Servono il nome della rete e una password da 8 a 63 caratteri"}, status=400)
+                    return web.json_response({"e": "The network name and a password of 8 to 63 characters are needed"}, status=400)
                 self.c["wifi"].append({"ssid": s, "password": pw})
-        elif cosa == "password":
+        elif what == "password":
             pw = str(d.get("password", ""))
             if len(pw) < 10:
-                return web.json_response({"e": "Almeno 10 caratteri"}, status=400)
+                return web.json_response({"e": "At least 10 characters"}, status=400)
             self.c["password"] = await asyncio.to_thread(scrypt, pw)
-        elif cosa == "distribuisci":
-            h = testo("dest")
+        elif what == "deploy":
+            h = text("dest")
             if not re.fullmatch(r"[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+", h):
-                return web.json_response({"e": "Scrivilo come utente@indirizzo"}, status=400)
-            if self.distribuzioni.get(h, {}).get("fine", "x") is None:
-                return web.json_response({"e": "Già in corso"}, status=409)
-            self.tieni(self.distribuisci(h))
+                return web.json_response({"e": "Write it as user@address"}, status=400)
+            if self.distros.get(h, {}).get("end", "x") is None:
+                return web.json_response({"e": "Already in progress"}, status=409)
+            self.keep(self.deploy(h))
         else:
-            return web.json_response({"e": "Azione sconosciuta"}, status=404)
-        self.salva()
+            return web.json_response({"e": "Unknown action"}, status=404)
+        self.save()
         return web.json_response({"e": e} if e else {})
 
-    async def avvia(self):
+    async def start(self):
         r = web.AppRunner(self.app(), access_log=None)
         await r.setup()
         await web.TCPSite(r, "0.0.0.0", 8770, ssl_context=self.tls).start()
-        srv = await asyncio.start_server(self.computer, "0.0.0.0", 8771, ssl=self.tls, limit=col.LIMITE)
-        log("casa-hub in ascolto, versione", self.pacchetto()[1])
-        await asyncio.gather(srv.serve_forever(), self.diffondi(), self.ogni(self.server, 10), self.ogni(self.luci_raccogli, 5),
-                             self.ogni(self.leggi_lavori, 20), self.ogni(self.leggi_amici, 60), self.ogni(self.leggi_calendari, 300))
+        srv = await asyncio.start_server(self.computer, "0.0.0.0", 8771, ssl=self.tls, limit=col.LIMIT)
+        log("casa-hub listening, version", self.package()[1])
+        await asyncio.gather(srv.serve_forever(), self.broadcast(), self.every(self.server, 10), self.every(self.lights_collect, 5),
+                             self.every(self.read_jobs, 20), self.every(self.read_friends, 60), self.every(self.read_calendars, 300))
 
 
 if __name__ == "__main__":
-    asyncio.run(Hub().avvia())
+    asyncio.run(Hub().start())

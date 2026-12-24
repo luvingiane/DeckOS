@@ -1,4 +1,4 @@
-/* Prova del touch: disegna un quadrato rosso dove si tocca e scrive le coordinate nel log del kernel. */
+/* Touch test: draws a red square where touched and writes the coordinates to the kernel log. */
 #include <fcntl.h>
 #include <linux/input.h>
 #include <stdint.h>
@@ -27,7 +27,7 @@ int main(void)
 	int in = -1, i, x = -1, y = -1, n = 0;
 	char path[32], name[64];
 
-	if (fb < 0 || p == MAP_FAILED) { log_k(k, "TOUCH: fb non apribile %d %d\n", fb, 0); return 1; }
+	if (fb < 0 || p == MAP_FAILED) { log_k(k, "TOUCH: cannot open fb %d %d\n", fb, 0); return 1; }
 	memset(p, 0, W * H * 4);
 
 	for (i = 0; i < 10 && in < 0; i++) {
@@ -40,7 +40,7 @@ int main(void)
 		log_k(k, "TOUCH: event%d trovato\n", i, 0);
 		if (strstr(name, "oodix") || strstr(name, "ouch")) in = fd; else close(fd);
 	}
-	if (in < 0) { log_k(k, "TOUCH: nessun dispositivo touch (%d)\n", i, 0); return 2; }
+	if (in < 0) { log_k(k, "TOUCH: no touch device (%d)\n", i, 0); return 2; }
 
 	for (;;) {
 		struct input_event e;

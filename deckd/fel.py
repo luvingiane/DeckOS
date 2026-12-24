@@ -1,5 +1,5 @@
-"""Rimette in passo il BROM Allwinner (FEL) dopo un caricamento interrotto: restano in coda risposte mai lette
-e xfel fallisce con "usb bulk send error" finche' qualcuno non le legge. Solo Linux (usbdevfs)."""
+"""Puts the Allwinner BROM (FEL) back in step after an interrupted load: replies never read stay queued
+and xfel fails with "usb bulk send error" until someone reads them. Linux only (usbdevfs)."""
 import ctypes
 import fcntl
 import glob
@@ -8,14 +8,14 @@ import struct
 
 
 class _Bulk(ctypes.Structure):
-    _fields_ = [("ep", ctypes.c_uint), ("len", ctypes.c_uint), ("attesa", ctypes.c_uint), ("dati", ctypes.c_void_p)]
+    _fields_ = [("ep", ctypes.c_uint), ("len", ctypes.c_uint), ("waiting", ctypes.c_uint), ("data", ctypes.c_void_p)]
 
 
 CLAIMINTERFACE = 0x8004550F
 BULK = (3 << 30) | (ctypes.sizeof(_Bulk) << 16) | (ord("U") << 8) | 2
 
 
-def trova():
+def find():
     for d in glob.glob("/sys/bus/usb/devices/*"):
         try:
             v = [open(f"{d}/{n}").read().strip() for n in ("idVendor", "idProduct", "busnum", "devnum")]
@@ -26,9 +26,9 @@ def trova():
     return None
 
 
-def svuota():
-    """Legge le risposte rimaste. Torna quante erano."""
-    p = trova()
+def empty():
+    """Reads the leftover replies. Returns how many there were."""
+    p = find()
     if not p:
         return 0
     fd = os.open(p, os.O_RDWR)
@@ -47,4 +47,4 @@ def svuota():
 
 
 if __name__ == "__main__":
-    print(trova(), svuota())
+    print(find(), empty())

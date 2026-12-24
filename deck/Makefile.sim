@@ -1,12 +1,12 @@
-# lvgl e' un link a ~/.cache/casa-deck/lvgl (vedi strumenti/prepara.sh)
+# lvgl is a link to ~/.cache/casa-deck/lvgl (see tools/prepare.sh)
 CC = gcc
 CFLAGS = -O1 -I. -DLV_CONF_INCLUDE_SIMPLE -Ilvgl
 LVSRC = $(shell find -L lvgl/src -name '*.c')
 OBJ = $(patsubst %.c,sim-obj/%.o,$(LVSRC) $(wildcard gen/*.c))
-deck-sim: main_sim.c proto.c proto.h ui.c ui_pagine.c lingua.c lingue/en.inc $(wildcard pag_*.c) jpeg_c906.h strato_video.h vetro_video.h model.h icons.h $(OBJ)
+deck-sim: main_sim.c proto.c proto.h ui.c ui_pages.c lang.c lang/it.inc $(wildcard page_*.c) jpeg_c906.h video_layer.h video_glass.h model.h icons.h $(OBJ)
 	$(CC) $(CFLAGS) -Wall -Wno-unused-function -fwrapv -o $@ main_sim.c proto.c ui.c $(OBJ) -lm
-prova-tocco: prova_tocco.c proto.c proto.h ui.c ui_pagine.c $(wildcard pag_*.c) jpeg_c906.h strato_video.h vetro_video.h model.h icons.h $(OBJ)
-	$(CC) $(CFLAGS) -Wall -Wno-unused-function -fwrapv -o $@ prova_tocco.c proto.c ui.c $(OBJ) -lm
+test-touch: test_touch.c proto.c proto.h ui.c ui_pages.c $(wildcard page_*.c) jpeg_c906.h video_layer.h video_glass.h model.h icons.h $(OBJ)
+	$(CC) $(CFLAGS) -Wall -Wno-unused-function -fwrapv -o $@ test_touch.c proto.c ui.c $(OBJ) -lm
 sim-obj/%.o: %.c lv_conf.h blend_c906.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -w -c $< -o $@

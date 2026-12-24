@@ -1,56 +1,56 @@
 /*
- * CasaDeck: collega Discord al pannello di casa (deckd).
+ * CasaDeck: connects Discord to the home panel (deckd).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Processo principale: un socket Unix leggibile solo dall'utente (su Windows una named pipe), niente porte di rete.
+ * Main process: a Unix socket readable only by the user (a named pipe on Windows), no network ports.
  */
 import type { IpcMainInvokeEvent } from "electron";
 import { createConnection, type Socket } from "net";
 import { join } from "path";
 
-const PERCORSO = process.platform === "win32" ? "\\\\.\\pipe\\casa-deck-discord"   // come voce.PIPE in deckd
+const PATH = process.platform === "win32" ? "\\\\.\\pipe\\casa-deck-discord"   // like voice.PIPE in deckd
     : join(process.env.XDG_RUNTIME_DIR ?? "/tmp", "casa-deck", "discord.sock");
 
 let sock: Socket | null = null;
-let collegato = false;
-let ultimo = "";                       // l'ultimo stato, da rimandare quando deckd riparte
+let connected = false;
+let last = "";                       // the last state, to send again when deckd restarts
 let resto = "";
-const coda: string[] = [];
-let inAttesa: ((v: string | null) => void) | null = null;
+const queue: string[] = [];
+let inWaiting: ((v: string | null) => void) | null = null;
 
-function consegna(riga: string) {
-    if (inAttesa) { inAttesa(riga); inAttesa = null; }
-    else if (coda.length < 20) coda.push(riga);
+function deliver(row: string) {
+    if (inWaiting) { inWaiting(row); inWaiting = null; }
+    else if (queue.length < 20) queue.push(row);
 }
 
-function collega() {
+function connect() {
     if (sock) return;
-    const s = sock = createConnection(PERCORSO);
-    s.on("connect", () => { collegato = true; if (ultimo) s.write(ultimo + "\n"); });
+    const s = sock = createConnection(PATH);
+    s.on("connect", () => { connected = true; if (last) s.write(last + "\n"); });
     s.on("data", d => {
-        const righe = (resto + d.toString("utf8")).split("\n");
-        resto = righe.pop()!.slice(-4096);
-        righe.filter(Boolean).forEach(consegna);
+        const rows = (resto + d.toString("utf8")).split("\n");
+        resto = rows.pop()!.slice(-4096);
+        rows.filter(Boolean).forEach(deliver);
     });
-    s.on("error", () => { });          // deckd spento: si riprova alla prossima chiamata
-    s.on("close", () => { collegato = false; resto = ""; if (sock === s) sock = null; });
+    s.on("error", () => { });          // deckd off: retry at the next call
+    s.on("close", () => { connected = false; resto = ""; if (sock === s) sock = null; });
 }
 
-/** Manda lo stato della voce a deckd. */
-export async function manda(_: IpcMainInvokeEvent, stato: string) {
-    ultimo = stato;
-    if (collegato) sock!.write(stato + "\n");
-    else collega();
+/** Sends the voice state to deckd. */
+export async function send(_: IpcMainInvokeEvent, state: string) {
+    last = state;
+    if (connected) sock!.write(state + "\n");
+    else connect();
 }
 
-/** Aspetta il prossimo comando dal pannello; null dopo 5 secondi, cosi' il collegamento si riprova da solo. */
-export async function attendi(_: IpcMainInvokeEvent): Promise<string | null> {
-    collega();
-    if (coda.length) return coda.shift()!;
-    inAttesa?.(null);
+/** Waits for the next command from the panel; null after 5 seconds, so the link retries by itself. */
+export async function wait(_: IpcMainInvokeEvent): Promise<string | null> {
+    connect();
+    if (queue.length) return queue.shift()!;
+    inWaiting?.(null);
     return new Promise(res => {
-        const t = setTimeout(() => { if (inAttesa === fine) inAttesa = null; res(null); }, 5000);
-        const fine = (v: string | null) => { clearTimeout(t); res(v); };
-        inAttesa = fine;
+        const t = setTimeout(() => { if (inWaiting === end) inWaiting = null; res(null); }, 5000);
+        const end = (v: string | null) => { clearTimeout(t); res(v); };
+        inWaiting = end;
     });
 }

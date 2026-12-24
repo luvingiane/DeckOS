@@ -1,7 +1,0 @@
-[Unit]
-Description=Inoltro del box CarPlay verso deckd via Tailscale
-Requires=casa-inoltro.socket
-After=casa-inoltro.socket
-
-[Service]
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4 <ip-tailscale-del-pc-con-deckd>:8765

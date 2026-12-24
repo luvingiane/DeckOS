@@ -1,4 +1,4 @@
-# Su un server di casa (una LXC va benissimo). Le porte solo sulla LAN e su Tailscale, mai su 0.0.0.0.
+# On a home server (an LXC is fine). Ports only on the LAN and Tailscale, never on 0.0.0.0.
 services:
   casa-hub:
     build: { context: .., dockerfile: hub/Dockerfile }
@@ -11,9 +11,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
-    volumes: ["../../dati:/data"]
+    volumes: ["../../dati:/data"]     # the folder on the LXC keeps its old name
     ports:
-      - "${HUB_IP:?indirizzo LAN o Tailscale dell'hub}:8770:8770"
+      - "${HUB_IP:?the hub's LAN or Tailscale address}:8770:8770"
       - "${HUB_IP}:8771:8771"
-    environment:          # dove i deckd installati dall'hub lo cercano
-      - HUB_INDIRIZZI=${HUB_IP}
+    environment:          # where the deckds installed by the hub look for it
+      - HUB_ADDRESSES=${HUB_IP}

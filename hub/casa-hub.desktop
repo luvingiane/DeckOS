@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=casa-hub
-Comment=Computer, luci, WiFi e IA di casa
+Comment=Home computers, lights, WiFi and AI
 Exec=sh -c "python3 $HOME/.local/share/casa-deck/app/deckd.py hub"
 Icon=network-server
 Categories=System;

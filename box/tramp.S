@@ -1,5 +1,5 @@
-/* Trampolino per xfel exec: imposta a0=hartid, a1=DTB e salta a OpenSBI.
- * Caricare a 0x43f00000 ed eseguire quello. */
+/* Trampoline for xfel exec: sets a0=hartid, a1=DTB and jumps to OpenSBI.
+ * Load at 0x43f00000 and run that. */
 	.section .text
 	.globl _start
 _start:

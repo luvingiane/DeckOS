@@ -1,5 +1,5 @@
-/* SHA-256 e HMAC-SHA256 (FIPS 180-4, RFC 2104), per la sfida di deckd quando il box arriva dal WiFi.
- * Verifica: prova_sha256.c (vettori FIPS e RFC 4231). */
+/* SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 2104), for deckd's challenge when the box comes over WiFi.
+ * Check: test_sha256.c (FIPS and RFC 4231 vectors). */
 #ifndef DECK_SHA256_H
 #define DECK_SHA256_H
 #include <stdint.h>
@@ -19,7 +19,7 @@ static const uint32_t SHA_K[64] = {
 
 #define SHA_R(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 
-static void sha256_blocco(sha256_t *s, const uint8_t *p)
+static void sha256_lock(sha256_t *s, const uint8_t *p)
 {
 	uint32_t w[64], a[8];
 	for (int i = 0; i < 16; i++) w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
@@ -39,43 +39,43 @@ static void sha256_blocco(sha256_t *s, const uint8_t *p)
 	for (int i = 0; i < 8; i++) s->h[i] += a[i];
 }
 
-static void sha256_inizio(sha256_t *s)
+static void sha256_start(sha256_t *s)
 {
 	static const uint32_t H0[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
 	memcpy(s->h, H0, sizeof H0);
 	s->n = 0;
 }
 
-static void sha256_dati(sha256_t *s, const void *d, size_t n)
+static void sha256_data(sha256_t *s, const void *d, size_t n)
 {
 	const uint8_t *p = d;
 	while (n--) {
 		s->b[s->n++ % 64] = *p++;
-		if (s->n % 64 == 0) sha256_blocco(s, s->b);
+		if (s->n % 64 == 0) sha256_lock(s, s->b);
 	}
 }
 
-static void sha256_fine(sha256_t *s, uint8_t out[32])
+static void sha256_end(sha256_t *s, uint8_t out[32])
 {
 	uint64_t bit = s->n * 8;
 	uint8_t z = 0x80;
-	sha256_dati(s, &z, 1);
+	sha256_data(s, &z, 1);
 	z = 0;
-	while (s->n % 64 != 56) sha256_dati(s, &z, 1);
-	for (int i = 7; i >= 0; i--) { z = (uint8_t)(bit >> (8 * i)); sha256_dati(s, &z, 1); }
+	while (s->n % 64 != 56) sha256_data(s, &z, 1);
+	for (int i = 7; i >= 0; i--) { z = (uint8_t)(bit >> (8 * i)); sha256_data(s, &z, 1); }
 	for (int i = 0; i < 32; i++) out[i] = (uint8_t)(s->h[i / 4] >> (24 - 8 * (i % 4)));
 }
 
 static void hmac_sha256(const uint8_t *k, size_t nk, const void *msg, size_t nm, uint8_t out[32])
 {
-	uint8_t blocco[64] = { 0 }, dentro[32];
+	uint8_t lock[64] = { 0 }, inside[32];
 	sha256_t s;
-	if (nk > 64) { sha256_inizio(&s); sha256_dati(&s, k, nk); sha256_fine(&s, blocco); }
-	else memcpy(blocco, k, nk);
-	for (int i = 0; i < 64; i++) blocco[i] ^= 0x36;
-	sha256_inizio(&s); sha256_dati(&s, blocco, 64); sha256_dati(&s, msg, nm); sha256_fine(&s, dentro);
-	for (int i = 0; i < 64; i++) blocco[i] ^= 0x36 ^ 0x5c;
-	sha256_inizio(&s); sha256_dati(&s, blocco, 64); sha256_dati(&s, dentro, 32); sha256_fine(&s, out);
+	if (nk > 64) { sha256_start(&s); sha256_data(&s, k, nk); sha256_end(&s, lock); }
+	else memcpy(lock, k, nk);
+	for (int i = 0; i < 64; i++) lock[i] ^= 0x36;
+	sha256_start(&s); sha256_data(&s, lock, 64); sha256_data(&s, msg, nm); sha256_end(&s, inside);
+	for (int i = 0; i < 64; i++) lock[i] ^= 0x36 ^ 0x5c;
+	sha256_start(&s); sha256_data(&s, lock, 64); sha256_data(&s, inside, 32); sha256_end(&s, out);
 }
 
 #endif

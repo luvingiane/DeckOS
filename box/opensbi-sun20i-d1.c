@@ -135,7 +135,7 @@ static void sun20i_d1_riscv_cfg_init(void)
 static int sun20i_d1_hart_suspend(u32 suspend_type, ulong mmode_resume_addr)
 {
 	/* Use the generic code for retentive suspend. */
-	if (!(suspend_type & SBI_HSM_SUSP_NON_RET_BIT))
+	if (!(suspend_type & SBI_HSM_SUSP_NOT_RET_BIT))
 		return SBI_ENOTSUPP;
 
 	plic_suspend();
@@ -170,7 +170,7 @@ static const struct sbi_hsm_device sun20i_d1_ppu = {
 static const struct sbi_cpu_idle_state sun20i_d1_cpu_idle_states[] = {
 	{
 		.name			= "cpu-nonretentive",
-		.suspend_param		= SBI_HSM_SUSPEND_NON_RET_DEFAULT,
+		.suspend_param		= SBI_HSM_SUSPEND_NOT_RET_DEFAULT,
 		.local_timer_stop	= true,
 		.entry_latency_us	= 40,
 		.exit_latency_us	= 67,
@@ -187,7 +187,7 @@ static int sun20i_d1_final_init(bool cold_boot)
 	if (cold_boot) {
 		void *fdt = fdt_get_address_rw();
 
-		/* xfel salta boot0/SPL: le cache del C906 sono spente, le accendiamo qui coi valori Allwinner */
+		/* xfel skips boot0/SPL: the C906 caches are off, we turn them on here with Allwinner's values */
 		csr_write(THEAD_C9XX_CSR_MCOR, 0x70013);
 		csr_write(THEAD_C9XX_CSR_MXSTATUS, 0x638000);
 		csr_write(THEAD_C9XX_CSR_MHINT, 0x16e30c);

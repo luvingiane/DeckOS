@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * Pannello DSI 1024x600 "he0801a068" (box CarPlay F133-B).
- * Sequenza di init estratta dal firmware originale (sys_config.fex [mipi_reg]).
+ * DSI panel 1024x600 "he0801a068" (F133-B CarPlay box).
+ * Init sequence taken from the original firmware (sys_config.fex [mipi_reg]).
  */
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
@@ -13,7 +13,7 @@
 #include <linux/of.h>
 
 struct he_cmd {
-	u8 len;			/* 0 = solo attesa */
+	u8 len;			/* 0 = wait only */
 	u8 data[16];
 	u16 delay_ms;
 };
@@ -27,7 +27,7 @@ struct he_panel {
 	struct backlight_device *backlight;
 };
 
-/* Timing da sys_config: hbp/vbp includono la sync (convenzione Allwinner) */
+/* Timing from sys_config: hbp/vbp include the sync (Allwinner convention) */
 static const struct drm_display_mode he_mode = {
 	.clock = 52000,
 	.hdisplay = 1024, .hsync_start = 1024 + 184,
@@ -50,7 +50,7 @@ static int he_prepare(struct drm_panel *panel)
 	gpiod_set_value_cansleep(ctx->power, 1);
 	gpiod_set_value_cansleep(ctx->avdd, 1);
 	msleep(20);
-	gpiod_set_value_cansleep(ctx->reset, 1);	/* reset attivo (basso) */
+	gpiod_set_value_cansleep(ctx->reset, 1);	/* reset active (low) */
 	msleep(100);
 	gpiod_set_value_cansleep(ctx->reset, 0);
 	msleep(200);
@@ -61,7 +61,7 @@ static int he_prepare(struct drm_panel *panel)
 		if (c->len) {
 			ret = mipi_dsi_dcs_write_buffer(ctx->dsi, c->data, c->len);
 			if (ret < 0) {
-				dev_err(panel->dev, "init cmd %d fallito: %d\n", i, ret);
+				dev_err(panel->dev, "init cmd %d failed: %d\n", i, ret);
 				return ret;
 			}
 		}
@@ -174,5 +174,5 @@ static struct mipi_dsi_driver he_driver = {
 };
 module_mipi_dsi_driver(he_driver);
 
-MODULE_DESCRIPTION("Pannello DSI he0801a068 1024x600");
+MODULE_DESCRIPTION("DSI panel he0801a068 1024x600");
 MODULE_LICENSE("GPL");

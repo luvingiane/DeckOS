@@ -1,12 +1,12 @@
 [Unit]
-Description=Deck del box CarPlay F133 (deckd)
+Description=Deck of the F133 CarPlay box (deckd)
 After=pipewire.service
 
 [Service]
 ExecStart=/usr/bin/python3 %h/.local/share/carplay-deck/deckd.py
 Restart=always
 RestartSec=3
-# 350 MB di solito, 500 al massimo (sopra: il kernel recupera memoria, poi lo ferma e systemd lo riavvia)
+# 350 MB usually, 500 at most (above: the kernel reclaims memory, then stops it and systemd restarts it)
 MemoryHigh=350M
 MemoryMax=500M
 

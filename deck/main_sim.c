@@ -1,9 +1,9 @@
-/* Simulatore sul PC: legge un'istantanea registrata da deckd (dati veri) e salva le pagine come PPM.
- * Uso: deck-sim istantanea.bin [prefisso]  — vedi registra.py */
+/* Simulator on the PC: reads a snapshot recorded by deckd (real data) and saves the pages as PPM.
+ * Use: deck-sim snapshot.bin [prefix]  — see record.py */
 #include "lvgl/lvgl.h"
 #include "model.h"
 #include "proto.h"
-#include "vetro_video.h"
+#include "video_glass.h"
 #include <stdio.h>
 #include <sys/stat.h>
 #include <stdlib.h>
@@ -15,8 +15,8 @@
 static uint32_t fb[W * H];
 static uint32_t buf[W * H];
 static uint32_t t_ms;
-static stato_t S;
-static int ricevuta;
+static state_t S;
+static int received;
 
 static uint32_t tick(void) { return t_ms; }
 
@@ -28,37 +28,37 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 	lv_display_flush_ready(d);
 }
 
-void deck_comando(const char *a, const char *i, const char *v) { if (!ui_wifi_comando(a, i, v)) printf("COMANDO %s %s %s\n", a, i, v); }
-void proto_istantanea(const stato_t *n) { S = *n; ricevuta = 1; }
+void deck_command(const char *a, const char *i, const char *v) { if (!ui_wifi_command(a, i, v)) printf("COMMAND %s %s %s\n", a, i, v); }
+void proto_snapshot(const state_t *n) { S = *n; received = 1; }
 
-void deck_sveglia(void) { }
-void proto_chiave(const char *h) { (void)h; }
-void proto_indirizzi(const char *l) { (void)l; }
-void proto_sfida(const char *n) { (void)n; }
-static void avanza(int ms) { for (int i = 0; i < ms; i += 10) { t_ms += 10; lv_timer_handler(); } }
+void deck_wake(void) { }
+void proto_key(const char *h) { (void)h; }
+void proto_addresses(const char *l) { (void)l; }
+void proto_challenge(const char *n) { (void)n; }
+static void advance(int ms) { for (int i = 0; i < ms; i += 10) { t_ms += 10; lv_timer_handler(); } }
 
-/* col video sotto: fonde come fa l'hardware. SOTTO = file con 1024x576 pixel BGRA */
-static const char *sotto;
-static void fondi(void)
+/* with the video below: blends as the hardware does. SOTTO = file with 1024x576 BGRA pixels */
+static const char *below;
+static void blend(void)
 {
 	static uint32_t v[1024 * 576];
-	FILE *f = fopen(sotto, "rb");
+	FILE *f = fopen(below, "rb");
 	int r[4];
 	if (!f) return;
 	if (fread(v, 4, 1024 * 576, f)) {}
 	fclose(f);
 	lv_area_t a = { 0, 0, W - 1, H - 1 };
-	ui_video_posto(r);
+	ui_video_slot(r);
 	int tw = LV_MAX(r[2], r[3] * 16 / 9), fu = (tw - r[2]) / 2;
-	ui_video_velo(fb, &a);
-	{	/* il vetro, un canale alla volta */
+	ui_video_veil(fb, &a);
+	{	/* the glass, one channel at a time */
 		static uint8_t p[1024 * 576];
-		lv_area_t ar[12]; vv_zona_t z[12];
-		int n = ui_video_vetri(ar, 12);
-		for (int i = 0; i < n; i++) z[i] = (vv_zona_t){ (ar[i].x1 - r[0] + fu) * 1024 / tw, (ar[i].y1 - r[1]) * 576 / r[3], (ar[i].x2 - r[0] + fu) * 1024 / tw, (ar[i].y2 - r[1]) * 576 / r[3], 24 };
+		lv_area_t ar[12]; vv_zone_t z[12];
+		int n = ui_video_glasses(ar, 12);
+		for (int i = 0; i < n; i++) z[i] = (vv_zone_t){ (ar[i].x1 - r[0] + fu) * 1024 / tw, (ar[i].y1 - r[1]) * 576 / r[3], (ar[i].x2 - r[0] + fu) * 1024 / tw, (ar[i].y2 - r[1]) * 576 / r[3], 24 };
 		for (int c = 0; c < 24; c += 8) {
 			for (int i = 0; i < 1024 * 576; i++) p[i] = v[i] >> c;
-			vv_piano(p, 1024, 576, 16, z, n);
+			vv_plan(p, 1024, 576, 16, z, n);
 			for (int i = 0; i < 1024 * 576; i++) v[i] = (v[i] & ~(255u << c)) | (uint32_t)p[i] << c;
 		}
 	}
@@ -70,26 +70,26 @@ static void fondi(void)
 	}
 }
 
-static void salva(const char *nome)
+static void save(const char *name)
 {
 	lv_obj_invalidate(lv_screen_active());
-	avanza(700);
+	advance(700);
 	lv_refr_now(NULL);
-	if (sotto) fondi();
+	if (below) blend();
 	char f[160];
-	snprintf(f, sizeof f, "shot/%s.ppm", nome);
+	snprintf(f, sizeof f, "shot/%s.ppm", name);
 	mkdir("shot", 0755);
 	FILE *o = fopen(f, "wb");
 	if (!o) { perror(f); exit(1); }
 	fprintf(o, "P6\n%d %d\n255\n", W, H);
 	for (int i = 0; i < W * H; i++) { uint32_t c = fb[i]; fputc((c >> 16) & 255, o); fputc((c >> 8) & 255, o); fputc(c & 255, o); }
 	fclose(o);
-	printf("salvata %s\n", f);
+	printf("saved %s\n", f);
 }
 
 int main(int argc, char **argv)
 {
-	const char *file = argc > 1 ? argv[1] : "istantanea.bin";
+	const char *file = argc > 1 ? argv[1] : "snapshot.bin";
 	const char *pre = argc > 2 ? argv[2] : "";
 	lv_init();
 	lv_tick_set_cb(tick);
@@ -103,111 +103,111 @@ int main(int argc, char **argv)
 	static char b[1 << 16];
 	size_t n;
 	while ((n = fread(b, 1, sizeof b, f)) > 0)
-		if (proto_dati(b, n) < 0) { fprintf(stderr, "istantanea non valida\n"); return 1; }
+		if (proto_data(b, n) < 0) { fprintf(stderr, "invalid snapshot\n"); return 1; }
 	fclose(f);
-	if (!ricevuta) { fprintf(stderr, "nessuna istantanea completa\n"); return 1; }
+	if (!received) { fprintf(stderr, "no complete snapshot\n"); return 1; }
 
-	lingua_imposta(getenv("LINGUA"));
-	ui_casa_disposizione(getenv("CASA"));
-	ui_crea();
-	ui_aggiorna(&S);
-	/* spettro finto, solo per vedere l'aspetto */
+	lang_set(getenv("DECK_LANG"));
+	ui_home_layout(getenv("DECK_LAYOUT"));
+	ui_create();
+	ui_update(&S);
+	/* fake spectrum, just to see how it looks */
 	uint8_t v[48];
 	for (int i = 0; i < 48; i++) v[i] = 210 - i * 3 - (i * 37 % 60);
-	if (S.in_riproduzione) ui_spettro(v, 48);
-	avanza(600);
-	if (getenv("BENCH")) { /* ridisegno completo ripetuto, per perf */
-		for (int k = 0; k < 400; k++) { ui_mostra_pagina(k % ui_num_pagine()); lv_obj_invalidate(lv_screen_active()); lv_refr_now(NULL); }
+	if (S.in_playback) ui_spectrum(v, 48);
+	advance(600);
+	if (getenv("BENCH")) { /* repeated full redraw, for perf */
+		for (int k = 0; k < 400; k++) { ui_show_page(k % ui_num_pages()); lv_obj_invalidate(lv_screen_active()); lv_refr_now(NULL); }
 		return 0;
 	}
-	char nome[64];
-	if (getenv("MONITOR")) {        /* piu' monitor finti, per la pagina Schermi */
+	char name[64];
+	if (getenv("MONITOR")) {        /* more fake monitors, for the Screens page */
 		const char *n[] = { "27E40", "LG UltraGear", "Dell U2723QE" };
 		S.n_mon = 3; S.monitor_ok = 1;
-		for (int i = 0; i < 3; i++) { snprintf(S.mon[i].id, sizeof S.mon[i].id, "display%d", i); snprintf(S.mon[i].nome, sizeof S.mon[i].nome, "%s", n[i]); S.mon[i].lum = 30 + 25 * i; }
-		ui_aggiorna(&S);
+		for (int i = 0; i < 3; i++) { snprintf(S.mon[i].id, sizeof S.mon[i].id, "display%d", i); snprintf(S.mon[i].name, sizeof S.mon[i].name, "%s", n[i]); S.mon[i].bright = 30 + 25 * i; }
+		ui_update(&S);
 	}
-	for (int i = 0; i < ui_num_pagine(); i++) {
-		ui_mostra_pagina(i);
-		snprintf(nome, sizeof nome, "%s%d-%s", pre, i, ui_nome_pagina(i));
-		salva(nome);
+	for (int i = 0; i < ui_num_pages(); i++) {
+		ui_show_page(i);
+		snprintf(name, sizeof name, "%s%d-%s", pre, i, ui_name_page(i));
+		save(name);
 	}
-	ui_opzioni_in_fondo();
-	snprintf(nome, sizeof nome, "%sx-opzioni-fondo", pre);
-	salva(nome);
-	/* finestra di gestione */
-	char fin[300];
-	snprintf(fin, sizeof fin, "%s.fin", file);
-	if ((f = fopen(fin, "rb"))) {
-		ui_mostra_pagina(3);
-		char k[80] = "", riga[4096];
-		while (fgets(riga, sizeof riga, f)) sscanf(riga, "DF\t%79s", k);
+	ui_options_in_bottom();
+	snprintf(name, sizeof name, "%sx-options-bottom", pre);
+	save(name);
+	/* management window */
+	char win[300];
+	snprintf(win, sizeof win, "%s.win", file);
+	if ((f = fopen(win, "rb"))) {
+		ui_show_page(3);
+		char k[80] = "", row[4096];
+		while (fgets(row, sizeof row, f)) sscanf(row, "DF\t%79s", k);
 		rewind(f);
-		ui_finestra_apri(k, "");
-		while ((n = fread(b, 1, sizeof b, f)) > 0) proto_dati(b, n);
+		ui_window_open(k, "");
+		while ((n = fread(b, 1, sizeof b, f)) > 0) proto_data(b, n);
 		fclose(f);
-		snprintf(nome, sizeof nome, "%sx-finestra", pre);
-		salva(nome);
+		snprintf(name, sizeof name, "%sx-window", pre);
+		save(name);
 	}
-	if (getenv("WIFI_DIR")) {   /* finestra WiFi dai file di /bin/wifi copiati dal box */
-		ui_mostra_pagina(0); ui_wifi_apri(); avanza(400);
-		snprintf(nome, sizeof nome, "%sx-wifi", pre); salva(nome);
-		ui_wifi_comando("wifi_nuova", getenv("WIFI_NUOVA") ? getenv("WIFI_NUOVA") : "", "1"); avanza(400);
-		snprintf(nome, sizeof nome, "%sx-wifi-password", pre); salva(nome);
-		ui_finestra_chiudi(); }
-	/* Discord: chiamata in corso e in arrivo (finti) */
-	S.voce = 1; S.voce_da = time(NULL) - 754; S.voce_muto = 1;
-	snprintf(S.voce_canale, sizeof S.voce_canale, "Generale"); snprintf(S.voce_luogo, sizeof S.voce_luogo, "Server di prova");
+	if (getenv("WIFI_DIR")) {   /* WiFi window from the /bin/wifi files copied from the box */
+		ui_show_page(0); ui_wifi_open(); advance(400);
+		snprintf(name, sizeof name, "%sx-wifi", pre); save(name);
+		ui_wifi_command("wifi_new", getenv("WIFI_NEW") ? getenv("WIFI_NEW") : "", "1"); advance(400);
+		snprintf(name, sizeof name, "%sx-wifi-password", pre); save(name);
+		ui_window_close(); }
+	/* Discord: call in progress and incoming (fake) */
+	S.voice = 1; S.voice_since = time(NULL) - 754; S.voice_mute = 1;
+	snprintf(S.voice_channel, sizeof S.voice_channel, "Generale"); snprintf(S.voice_place, sizeof S.voice_place, "Test server");
 	static const char *P[] = { "Sam", "Àlice", "Bruno", "Carla", "Dario", "Elena", "Fabio" };
 	S.n_pers = 7;
-	for (int i = 0; i < 7; i++) { snprintf(S.pers[i].nome, 48, "%s", P[i]); S.pers[i].parla = i == 1; S.pers[i].muto = i == 0; }
-	ui_finestra_chiudi();
-	ui_mostra_pagina(0);
-	ui_aggiorna(&S);
-	snprintf(nome, sizeof nome, "%sx-chiamata", pre);
-	salva(nome);
-	snprintf(S.arr_id, sizeof S.arr_id, "123"); snprintf(S.arr_nome, sizeof S.arr_nome, "Àlice");
-	ui_aggiorna(&S);
-	snprintf(nome, sizeof nome, "%sx-in-arrivo", pre);
-	salva(nome);
+	for (int i = 0; i < 7; i++) { snprintf(S.pers[i].name, 48, "%s", P[i]); S.pers[i].speaks = i == 1; S.pers[i].mute = i == 0; }
+	ui_window_close();
+	ui_show_page(0);
+	ui_update(&S);
+	snprintf(name, sizeof name, "%sx-call", pre);
+	save(name);
+	snprintf(S.arr_id, sizeof S.arr_id, "123"); snprintf(S.arr_name, sizeof S.arr_name, "Àlice");
+	ui_update(&S);
+	snprintf(name, sizeof name, "%sx-in-incoming", pre);
+	save(name);
 	S.arr_id[0] = 0;
-	if (getenv("DETTAGLIO")) {      /* righe D... a tab in un file (prima la DET): la pagina di dettaglio */
-		S.arr_id[0] = 0; S.voce = 0; ui_aggiorna(&S); avanza(300);
-		FILE *fd = fopen(getenv("DETTAGLIO"), "r");
+	if (getenv("DETAIL")) {      /* D... tab rows in a file (DET first): the detail page */
+		S.arr_id[0] = 0; S.voice = 0; ui_update(&S); advance(300);
+		FILE *fd = fopen(getenv("DETAIL"), "r");
 		char r[1024], *c[10], k[64] = "";
-		int primo = 1;
+		int first = 1;
 		while (fd && fgets(r, sizeof r, fd)) {
 			r[strcspn(r, "\n")] = 0;
 			int n = 0;
 			for (char *p = r; p && n < 10; ) { c[n++] = p; p = strchr(p, '\t'); if (p) *p++ = 0; }
-			if (primo) { snprintf(k, sizeof k, "%s", c[1]); ui_finestra_apri(k, n > 2 ? c[2] : ""); primo = 0; }
-			ui_finestra_riga(c, n);
+			if (first) { snprintf(k, sizeof k, "%s", c[1]); ui_window_open(k, n > 2 ? c[2] : ""); first = 0; }
+			ui_window_row(c, n);
 		}
 		if (fd) fclose(fd);
 		char *f[] = { "DF", k };
-		ui_finestra_riga(f, 2);
-		avanza(400); snprintf(nome, sizeof nome, "%sx-dettaglio", pre); salva(nome);
-		ui_prova_scorri(); avanza(3500); snprintf(nome, sizeof nome, "%sx-dettaglio2", pre); salva(nome);
+		ui_window_row(f, 2);
+		advance(400); snprintf(name, sizeof name, "%sx-detail", pre); save(name);
+		ui_test_scroll(); advance(3500); snprintf(name, sizeof name, "%sx-detail2", pre); save(name);
 	}
-	if (getenv("GIOCO")) { S.titolo[0] = 0; S.in_riproduzione = 0; S.voce = S.n_pers = 0; snprintf(S.gioco, sizeof S.gioco, "%s", getenv("GIOCO")); snprintf(S.gioco_perf, sizeof S.gioco_perf, "CPU 45%% 61 °C · GPU 80%% 67 °C · 60 fps"); S.gioco_da = time(NULL) - 4980; S.gioco_min = 5466;
-		ui_mostra_pagina(0); ui_aggiorna(&S); snprintf(nome, sizeof nome, "%sx-gioco", pre); salva(nome);
-		snprintf(S.titolo, sizeof S.titolo, "Brano di prova"); snprintf(S.artista, sizeof S.artista, "Artista"); S.in_riproduzione = 1; S.voce = 1; S.voce_da = time(NULL) - 300; S.n_pers = 3;
-		ui_aggiorna(&S); snprintf(nome, sizeof nome, "%sx-gioco-musica", pre); salva(nome); S.voce = S.n_pers = 0; }
-	if (getenv("PIP")) { S.voce = S.n_pers = 0; snprintf(S.titolo, sizeof S.titolo, "%s", getenv("PIP")); snprintf(S.artista, sizeof S.artista, "Canale di prova"); S.album[0] = 0; snprintf(S.player, sizeof S.player, "Zen"); S.in_riproduzione = 1;
+	if (getenv("GAME")) { S.title[0] = 0; S.in_playback = 0; S.voice = S.n_pers = 0; snprintf(S.game, sizeof S.game, "%s", getenv("GAME")); snprintf(S.game_perf, sizeof S.game_perf, "CPU 45%% 61 °C · GPU 80%% 67 °C · 60 fps"); S.game_since = time(NULL) - 4980; S.game_min = 5466;
+		ui_show_page(0); ui_update(&S); snprintf(name, sizeof name, "%sx-game", pre); save(name);
+		snprintf(S.title, sizeof S.title, "Test track"); snprintf(S.artist, sizeof S.artist, "Artist"); S.in_playback = 1; S.voice = 1; S.voice_since = time(NULL) - 300; S.n_pers = 3;
+		ui_update(&S); snprintf(name, sizeof name, "%sx-game-music", pre); save(name); S.voice = S.n_pers = 0; }
+	if (getenv("PIP")) { S.voice = S.n_pers = 0; snprintf(S.title, sizeof S.title, "%s", getenv("PIP")); snprintf(S.artist, sizeof S.artist, "Test channel"); S.album[0] = 0; snprintf(S.player, sizeof S.player, "Zen"); S.in_playback = 1;
 		snprintf(S.pip, sizeof S.pip, "{x}");
-		for (int p = 0; p < 2; p++) { ui_mostra_pagina(p); ui_aggiorna(&S); sotto = getenv("SOTTO"); snprintf(nome, sizeof nome, "%sx-pip%d", pre, p); salva(nome); sotto = NULL; }
-		ui_video_solo(1); sotto = getenv("SOTTO"); snprintf(nome, sizeof nome, "%sx-pip-solo", pre); salva(nome); sotto = NULL; ui_video_solo(0);
+		for (int p = 0; p < 2; p++) { ui_show_page(p); ui_update(&S); below = getenv("BELOW"); snprintf(name, sizeof name, "%sx-pip%d", pre, p); save(name); below = NULL; }
+		ui_video_only(1); below = getenv("BELOW"); snprintf(name, sizeof name, "%sx-pip-only", pre); save(name); below = NULL; ui_video_only(0);
 		S.pip[0] = 0; }
-	if (S.n_lettori > 1) { ui_mostra_pagina(0); ui_aggiorna(&S); ui_prova_lettori(1); avanza(300); snprintf(nome, sizeof nome, "%sx-lettori", pre); salva(nome); ui_prova_lettori(0); avanza(300); }
-	if (S.n_uscite > 1) { ui_mostra_pagina(0); ui_aggiorna(&S); ui_prova_uscite(); avanza(300); snprintf(nome, sizeof nome, "%sx-uscite", pre); salva(nome); ui_prova_lettori(0); avanza(300); }
-	/* il PC si spegne: modalità ridotta */
-	S.collegato = 0;
-	ui_aggiorna(&S);
-	ui_mostra_pagina(0);
-	snprintf(nome, sizeof nome, "%sx-pc-spento-casa", pre);
-	salva(nome);
-	ui_mostra_pagina(3);
-	snprintf(nome, sizeof nome, "%sx-pc-spento-server", pre);
-	salva(nome);
+	if (S.n_players > 1) { ui_show_page(0); ui_update(&S); ui_test_players(1); advance(300); snprintf(name, sizeof name, "%sx-players", pre); save(name); ui_test_players(0); advance(300); }
+	if (S.n_outputs > 1) { ui_show_page(0); ui_update(&S); ui_test_outputs(); advance(300); snprintf(name, sizeof name, "%sx-outputs", pre); save(name); ui_test_players(0); advance(300); }
+	/* the PC goes off: reduced mode */
+	S.connected = 0;
+	ui_update(&S);
+	ui_show_page(0);
+	snprintf(name, sizeof name, "%sx-pc-off-home", pre);
+	save(name);
+	ui_show_page(3);
+	snprintf(name, sizeof name, "%sx-pc-off-server", pre);
+	save(name);
 	return 0;
 }

@@ -1,152 +1,152 @@
-/* Stato condiviso tra interfaccia e collegamento con il servizio deckd sul PC. */
+/* State shared between the interface and the link to the deckd service on the PC. */
 #ifndef DECK_MODEL_H
 #define DECK_MODEL_H
 
 #include <stdint.h>
 
-#define MAX_USCITE 16
-#define MAX_LUCI 24
+#define MAX_OUTPUTS 16
+#define MAX_LIGHTS 24
 #define MAX_GUEST 24
 #define MAX_APP 12
 #define MAX_GAPP 4
 #define MAX_PERS 12
 
-typedef struct { char id[96]; char nome[48]; char tipo[16]; int attiva; } uscita_t;
-typedef struct { char k[80]; char nome[64]; char titolo[96]; char artista[64]; int suona, scelto; } lettore_t;   /* lista della sorgente */
-#define MAX_LETTORI 8
-typedef struct { char id[64]; char nome[48]; char stanza[32]; int acceso; int lum; int dimmer; } luce_t;
-typedef struct { char nome[32]; char logo[24]; int agg; } gapp_t;
+typedef struct { char id[96]; char name[48]; char kind[16]; int active; } output_t;
+typedef struct { char k[80]; char name[64]; char title[96]; char artist[64]; int plays, chosen; } player_t;   /* source list */
+#define MAX_PLAYERS 8
+typedef struct { char id[64]; char name[48]; char room[32]; int on; int bright; int dimmer; } light_t;
+typedef struct { char name[32]; char logo[24]; int agg; } gapp_t;
 typedef struct {
-	char id[16]; char nome[48]; char tipo[8]; char stato[16]; char ip[40]; char tag[64];
-	int cpu;                    /* millesimi dei core assegnati */
+	char id[16]; char name[48]; char kind[8]; char state[16]; char ip[40]; char tag[64];
+	int cpu;                    /* thousandths of the assigned cores */
 	int ncpu, mem, maxmem;      /* MB */
-	int disco;                  /* % usato, -1 se non noto */
-	int uptime;                 /* secondi */
+	int disk;                  /* % used, -1 if unknown */
+	int uptime;                 /* seconds */
 	gapp_t app[MAX_GAPP]; int n_app;
-	char marchio[24], marchio40[24];   /* logo della distribuzione, 28 e 40 pixel */
-	char gpu[48];               /* la scheda video passata alla VM (hostpci), "" se nessuna */
+	char brand[24], brand40[24];   /* distro logo, 28 and 40 pixels */
+	char gpu[48];               /* the GPU passed to the VM (hostpci), "" if none */
 } guest_t;
-typedef struct { char id[64]; char nome[48]; char logo[24]; int attiva, fissa; } app_t;   /* attiva 2 = in primo piano; fissa 0 = solo aperta */
-typedef struct { char nome[48]; char logo[24]; int parla, muto; } persona_t;
-typedef struct { char id[24], nome[48], so[48], ultimo[40], logo[24]; int vivo, qui, cpu, mem, maxmem, disco, temp, uptime, batt; } pc_t;   /* temp, batt -1 = non c'e' */
+typedef struct { char id[64]; char name[48]; char logo[24]; int active, pinned; } app_t;   /* active 2 = in front; pinned 0 = only open */
+typedef struct { char name[48]; char logo[24]; int speaks, mute; } person_t;
+typedef struct { char id[24], name[48], so[48], last[40], logo[24]; int alive, here, cpu, mem, maxmem, disk, temp, uptime, batt; } pc_t;   /* temp, batt -1 = not there */
 
 typedef struct {
-	int collegato;              /* il box parla con deckd */
-	char rete[24];              /* LAN, Tailscale, Offline: la strada del PC verso il server */
-	int ts;                     /* Tailscale sul PC: 1 collegato, 0 no, -1 non c'e' */
-	int wifi;                   /* il box naviga col suo WiFi invece che dal PC (fase 7: per ora mai) */
-	char pc_nome[32];           /* il PC a cui è collegato il box */
+	int connected;              /* the box talks to deckd */
+	char network[24];              /* LAN, Tailscale, Offline: the PC's route to the server */
+	int ts;                     /* Tailscale on the PC: 1 connected, 0 no, -1 not there */
+	int wifi;                   /* the box goes online over its own WiFi instead of the PC (phase 7: never for now) */
+	char pc_name[32];           /* the PC the box is connected to */
 
-	int volume, muto, in_riproduzione;
-	char titolo[96], artista[96], album[96], player[32], uscita[48];
-	int pos, durata;            /* ms; pos -1 = non si sa */
-	int misto, ripeti;          /* -1 = la sorgente non lo permette; ripeti 1 = tutto, 2 = un brano */
-	int avanti, indietro;
-	char pip[48];               /* finestra PiP aperta sul PC */
-	int pip_si;                 /* cio' che suona e' un video che si puo' mettere in PiP */
-	char gioco[80], gioco_id[16], gioco_amici[96]; long gioco_da; int gioco_min;   /* gioco Steam in corso */
-	char gioco_logo[24], gioco_logo_p[24];   /* il logo di Steam (la scritta del titolo) al posto del nome: player, scheda */
-	char gioco_perf[96];        /* "CPU 45% 61 °C · GPU 80% 67 °C · 60 fps" (deckd/prestazioni.py) */
-	char vetro[24];             /* v+chiave: vetro della dock, t+chiave: fascia dei riquadri di Casa */
-#define MAX_CASA 24
-	char casa[MAX_CASA][96];    /* cosa mostrano i riquadri di Casa, a pagine da 4 (6 in griglia 2x3); "" = vuoto */
-	int n_casa;
+	int volume, mute, in_playback;
+	char title[96], artist[96], album[96], player[32], output[48];
+	int pos, duration;            /* ms; pos -1 = unknown */
+	int mixed, repeat;          /* -1 = the source does not allow it; repeat 1 = all, 2 = one track */
+	int forward, back;
+	char pip[48];               /* PiP window open on the PC */
+	int pip_si;                 /* what is playing is a video that can go into PiP */
+	char game[80], game_id[16], game_friends[96]; long game_since; int game_min;   /* Steam game running */
+	char game_logo[24], game_logo_p[24];   /* Steam's logo (the title lettering) instead of the name: player, card */
+	char game_perf[96];        /* "CPU 45% 61 °C · GPU 80% 67 °C · 60 fps" (deckd/performance.py) */
+	char glass[24];             /* v+key: dock glass, t+key: band of the Home tiles */
+#define MAX_HOME 24
+	char home[MAX_HOME][96];    /* what the Home tiles show, in pages of 4 (6 in the 2x3 grid); "" = empty */
+	int n_home;
 #define MAX_WID 8
-	struct { char id[16], ico[24], val[24], nome[40], sub[64], logo[24]; uint32_t col; } wid[MAX_WID]; int n_wid;   /* meteo, calendario, messaggi (righe X) */
-	char casa_disp[8];          /* disposizione di Casa: "riga", "2x2", "2x3" */
-	int pausa_s;                /* in pausa, dopo quanto Casa torna all'orologio (0 = mai) */
-	int airplay_s;              /* senza suonare, dopo quanto la sessione AirPlay si chiude (0 = mai) */
-	int comandi;                /* il lettore accetta play/pausa e salti (AirPlay 2 dall'iPhone di solito no) */
-	char sfondo_fisso[24];      /* lo sfondo scelto nell'hub: nelle pagine non musicali e senza collegamento */
-	char vetro_fisso[24];       /* ... e il suo vetro */
-	char vetro_modo[8];         /* "ovunque", "dock" (solo la dock), "no" */
-	int sfondo_si;              /* lo sfondo scelto nell'hub, a schermo fermo */
-	int desktop;                /* il deckd collegato ha un desktop (audio, app); un Pi o un server no */
-	char orologio[8];           /* Casa a griglia, a riposo: "centro" o "basso" */
-	char dock_nascoste[96];     /* pagine tolte dalla dock: "luci,ia" */
-	char arte[24], sfondo[24];  /* chiavi delle immagini mandate da deckd, vuote senza copertina */
-	uint32_t accento;           /* colore preso dalla copertina, 0 = nessuno */
-	uscita_t uscite[MAX_USCITE]; int n_uscite;
-	lettore_t lettori[MAX_LETTORI]; int n_lettori;
+	struct { char id[16], ico[24], val[24], name[40], sub[64], logo[24]; uint32_t col; } wid[MAX_WID]; int n_wid;   /* weather, calendar, messages (X rows) */
+	char home_layout[8];          /* Home layout: "row", "2x2", "2x3" */
+	int pause_s;                /* when paused, after how long Home goes back to the clock (0 = never) */
+	int airplay_s;              /* not playing, after how long the AirPlay session closes (0 = never) */
+	int commands;                /* the player accepts play/pause and skips (AirPlay 2 from the iPhone usually not) */
+	char background_fixed[24];      /* the background chosen in the hub: on non-music pages and with no link */
+	char glass_fixed[24];       /* ... and its glass */
+	char glass_mode[8];         /* "everywhere", "dock" (dock only), "no" */
+	int background_si;              /* the background chosen in the hub, with the screen idle */
+	int desktop;                /* the connected deckd has a desktop (audio, apps); a Pi or a server does not */
+	char clock[8];           /* Home as a grid, idle: "center" or "bottom" */
+	char dock_hidden[96];     /* pages removed from the dock: "lights,ai" */
+	char art[24], background[24];  /* keys of the images sent by deckd, empty with no cover */
+	uint32_t accent;           /* color taken from the cover, 0 = none */
+	output_t outputs[MAX_OUTPUTS]; int n_outputs;
+	player_t players[MAX_PLAYERS]; int n_players;
 
-	int luci_conf, srv_conf, ia_conf;   /* configurati: gli altri non compaiono nella dock */
-	luce_t luci[MAX_LUCI]; int n_luci; int luci_ok; char luci_msg[128];
+	int lights_conf, srv_conf, ai_conf;   /* configured: the others do not show in the dock */
+	light_t lights[MAX_LIGHTS]; int n_lights; int lights_ok; char lights_msg[128];
 
-	char srv_nome[32]; int srv_ok; int srv_cpu, srv_mem, srv_core, srv_ram_tot; char srv_uptime[32], srv_ver[24];
+	char srv_name[32]; int srv_ok; int srv_cpu, srv_mem, srv_core, srv_ram_tot; char srv_uptime[32], srv_ver[24];
 	guest_t guest[MAX_GUEST]; int n_guest;
 
 	app_t app[MAX_APP]; int n_app;
 	pc_t pc[8]; int n_pc;
 
-	/* chiamata di Discord in corso, e una in arrivo */
-	int voce, voce_muto, voce_sordo; long voce_da;
-	char voce_canale[48], voce_luogo[48];
-	persona_t pers[MAX_PERS]; int n_pers;
-	char arr_id[32], arr_nome[48], arr_logo[24]; int arr_gruppo;
+	/* Discord call in progress, and an incoming one */
+	int voice, voice_mute, voice_deaf; long voice_since;
+	char voice_channel[48], voice_place[48];
+	person_t pers[MAX_PERS]; int n_pers;
+	char arr_id[32], arr_name[48], arr_logo[24]; int arr_group;
 
-	/* IA: centesimi di dollaro a listino (-1 = senza listino), migliaia di token */
-	int ia, ia_oggi_c, ia_oggi_t, ia_mese_c, ia_mese_t, ia_lav, ia_corso, ia_coda, ia_fermi;
-	struct { char nome[40]; int n, cent; } mod[6]; int n_mod;
-	struct { char titolo[80], stato[16], modello[40]; } lav[5]; int n_lav;
+	/* AI: dollar cents at list price (-1 = no price list), thousands of tokens */
+	int ai, ai_today_c, ai_today_t, ai_month_c, ai_month_t, ai_job, ai_progress, ai_queue, ai_stopped;
+	struct { char name[40]; int n, cent; } mod[6]; int n_mod;
+	struct { char title[80], state[16], model[40]; } job[5]; int n_job;
 
-	struct { char chi[16], nome[28], nota[40]; int resta; } lim[3]; int n_lim;   /* abbonamenti: resta in %, -1 = CLI scollegata */
+	struct { char chi[16], name[28], note[40]; int resta; } lim[3]; int n_lim;   /* subscriptions: what is left in %, -1 = CLI disconnected */
 
-	int lum_box, lum_monitor, monitor_ok;
-	struct { char id[24], nome[32]; int lum; } mon[4]; int n_mon;   /* tutti i monitor del PC (righe O) */
-	char modo_rete[12];         /* auto, lan, tailscale */
-	int spegnimento_s;
-	char lingua[4];             /* "it" o "en" */          /* 0 = mai */
-	char versione[16], ip_box[20];
-} stato_t;
+	int box_brightness, monitor_brightness, monitor_ok;
+	struct { char id[24], name[32]; int bright; } mon[4]; int n_mon;   /* all the PC's monitors (O rows) */
+	char mode_network[12];         /* auto, lan, tailscale */
+	int shutdown_s;
+	char lang[4];             /* "it" o "en" */          /* 0 = never */
+	char version[16], ip_box[20];
+} state_t;
 
-/* implementata dalla piattaforma (box o simulatore) */
-void deck_comando(const char *azione, const char *id, const char *valore);
-/* lingua (lingua.c): T() traduce un testo italiano nella lingua scelta */
+/* implemented by the platform (box or simulator) */
+void deck_command(const char *action, const char *id, const char *value);
+/* language (lang.c): T() translates an English text into the chosen language */
 const char *T(const char *s);
-void lingua_imposta(const char *codice);
-void ui_casa_disposizione(const char *d);   /* prima di ui_crea */
-void ui_opzioni_in_fondo(void);             /* simulatore: Opzioni scorsa fino in fondo */
-const char *lingua_attuale(void);
-/* WiFi del box (pag_wifi.c): 1 se il comando e' solo del box, 0 se va anche a deckd */
-int ui_wifi_comando(const char *azione, const char *id, const char *valore);
-void ui_wifi_ricorda(const char *ssid, const char *password);
-void ui_wifi_apri(void);
-/* riaccende lo schermo se si era spento da solo */
-void deck_sveglia(void);
-/* immagine ricevuta da deckd (ARGB8888), NULL se non c'è (ancora) */
-const void *deck_immagine(const char *chiave);
-/* ora e data locali in italiano ("--:--" finché il PC non ha mai dato l'ora) */
-void deck_ora(char *ora, unsigned long n_ora, char *data, unsigned long n_data);
+void lang_set(const char *code);
+void ui_home_layout(const char *d);   /* before ui_create */
+void ui_options_in_bottom(void);             /* simulator: Settings scrolled to the bottom */
+const char *lang_current(void);
+/* the box's WiFi (page_wifi.c): 1 if the command is for the box only, 0 if it goes to deckd too */
+int ui_wifi_command(const char *action, const char *id, const char *value);
+void ui_wifi_remember(const char *ssid, const char *password);
+void ui_wifi_open(void);
+/* turns the screen back on if it went off by itself */
+void deck_wake(void);
+/* image received from deckd (ARGB8888), NULL if it is not there (yet) */
+const void *deck_image(const char *key);
+/* local time and date in the chosen language ("--:--" until the PC has given the time) */
+void deck_now(char *now, unsigned long n_now, char *data, unsigned long n_data);
 
 /* interfaccia */
-void ui_crea(void);
-void ui_aggiorna(const stato_t *s);
-/* finestra di dettaglio: deckd manda righe D*, si mostrano alla riga DF (vedi pag_finestra.c) */
-void ui_finestra_riga(char **c, int n);
-void ui_finestra_chiudi(void);
-void ui_finestra_apri(const char *chiave, const char *titolo);
-void ui_avviso(const char *t);  /* messaggio breve in basso */
-void ui_spettro(const uint8_t *v, int n);   /* 0..255 per banda */
-void ui_immagine_tolta(const void *dsc);    /* sta per essere liberata: smettere di mostrarla */
-void ui_minuto(void);           /* l'orologio locale è cambiato */
-void ui_mostra_pagina(int n);
-void ui_video_apri(const char *chi);         /* id della finestra del PC */
-void ui_video_chiudi(void);
-void ui_app_apri(const char *chi);          /* "web:<id>": un'app web del PC accanto alla dock (deckd/app_web.py) */
-void ui_app_chiudi(void);
-void ui_video_solo(int si);                   /* PiP senza comandi: restano il video e la dock */
-int ui_video_dissolvi(void);                 /* i comandi stanno comparendo (1) o sparendo (-1) al prossimo disegno; poi torna 0 */
-void ui_video_prova_solo(void);              /* come un tocco sul video */
-void ui_prova_lettori(int apri);
-void ui_prova_uscite(void);
-int ui_casa_pagina(void);             /* come un tocco sulla sorgente; 0 la richiude */
-int ui_video_veglia(void);                   /* si sta guardando: lo schermo non si spegne */
-const char *ui_video_chi(int *pieno);        /* la finestra da mostrare adesso, "" se nessuna; pieno = 0: sotto al player */
-void ui_video_posto(int *xywh);
-int ui_video_vetri(lv_area_t *a, int max);                    /* zone di vetro sopra al video sotto al player */
-void ui_video_velo(uint32_t *schermo, const lv_area_t *a);   /* opacita' dei pixel appena disegnati, col video sotto */
-int ui_num_pagine(void);
-void ui_prova_scorri(void);     /* scorre su e giu' la lista visibile per 10 s: misura dei fotogrammi */
-const char *ui_nome_pagina(int n);
+void ui_create(void);
+void ui_update(const state_t *s);
+/* detail window: deckd sends D* rows, shown at the DF row (see page_window.c) */
+void ui_window_row(char **c, int n);
+void ui_window_close(void);
+void ui_window_open(const char *key, const char *title);
+void ui_alert(const char *t);  /* short message at the bottom */
+void ui_spectrum(const uint8_t *v, int n);   /* 0..255 per band */
+void ui_image_removed(const void *dsc);    /* about to be freed: stop showing it */
+void ui_minute(void);           /* the local clock has changed */
+void ui_show_page(int n);
+void ui_video_open(const char *chi);         /* id of the PC window */
+void ui_video_close(void);
+void ui_app_open(const char *chi);          /* "web:<id>": a PC web app next to the dock (deckd/app_web.py) */
+void ui_app_close(void);
+void ui_video_only(int si);                   /* PiP without controls: only the video and the dock stay */
+int ui_video_fade(void);                 /* the controls are appearing (1) or disappearing (-1) at the next draw; then back to 0 */
+void ui_video_test_only(void);              /* like a tap on the video */
+void ui_test_players(int open_it);
+void ui_test_outputs(void);
+int ui_home_page(void);             /* like a tap on the source; 0 closes it again */
+int ui_video_awake(void);                   /* being watched: the screen does not go off */
+const char *ui_video_chi(int *full);        /* the window to show now, "" if none; full = 0: under the player */
+void ui_video_slot(int *xywh);
+int ui_video_glasses(lv_area_t *a, int max);                    /* glass zones over the video under the player */
+void ui_video_veil(uint32_t *screen, const lv_area_t *a);   /* opacity of the pixels just drawn, with the video below */
+int ui_num_pages(void);
+void ui_test_scroll(void);     /* scrolls the visible list up and down for 10 s: frame measurement */
+const char *ui_name_page(int n);
 
 #endif

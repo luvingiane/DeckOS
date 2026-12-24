@@ -1,33 +1,33 @@
-# Driver WiFi del box (SV6256P)
+# The box's WiFi driver (SV6256P)
 
-Sorgente: https://github.com/cdhigh/armbian_sv6256p, commit d0c7c5a (GPL). Adattamento al nostro kernel 6.1: `ssv6x5x-6.1.patch`
-(toglie la parte USB e una funzione che esiste solo da 6.2). Dal modulo vanno tolte le tabelle `.eh_frame`
-(`riscv64-linux-gnu-objcopy --remove-section=.eh_frame --remove-section=.rela.eh_frame`): usano un riferimento che il caricatore del 6.1-rc3 non conosce.
-Sul box: `insmod ssv.ko tu_stacfgpath=/lib/firmware/ssv6x5x-wifi.cfg`, con `ssv6x5x-sw.bin` in `/lib/firmware`. Costa circa 2,5 MB di RAM.
+Source: https://github.com/cdhigh/armbian_sv6256p, commit d0c7c5a (GPL). Adapted to our 6.1 kernel: `ssv6x5x-6.1.patch`
+(it drops the USB part and a function that exists only from 6.2). The `.eh_frame` tables must be removed from the module
+(`riscv64-linux-gnu-objcopy --remove-section=.eh_frame --remove-section=.rela.eh_frame`): they use a relocation the 6.1-rc3 loader does not know.
+On the box: `insmod ssv.ko tu_stacfgpath=/lib/firmware/ssv6x5x-wifi.cfg`, with `ssv6x5x-sw.bin` in `/lib/firmware`. It costs about 2.5 MB of RAM.
 
-`sdio_prova.c`: verifica che il chip risponda, senza driver.
+`sdio_test.c`: checks that the chip answers, without a driver.
 
 ## wpa_supplicant
 
-wpa_supplicant 2.11 statico (1,2 MB, circa 0,5 MB di RAM), configurazione in `wpa_supplicant.config`, su libnl 3.11.0
-(`--disable-pthreads --disable-cli --enable-static`; in `lib/socket.c` serve `#include <time.h>` subito dopo `nl-default.h`).
-Sul box: `ctrl_interface=/tmp/wpa` (non c'è `/var/run`), `wpa_supplicant -B -i wlan0 -D nl80211 -c w.conf`.
-Trova reti a 2,4 e 5 GHz.
+Static wpa_supplicant 2.11 (1.2 MB, about 0.5 MB of RAM), configured in `wpa_supplicant.config`, on libnl 3.11.0
+(`--disable-pthreads --disable-cli --enable-static`; `lib/socket.c` needs `#include <time.h>` right after `nl-default.h`).
+On the box: `ctrl_interface=/tmp/wpa` (there is no `/var/run`), `wpa_supplicant -B -i wlan0 -D nl80211 -c w.conf`.
+It finds 2.4 and 5 GHz networks.
 
-## Collegamento
+## Connecting
 
-Rete e password in `~/.config/casa-deck/wifi.conf` sul PC (600, fuori dal repo), copiata nella RAM del box come `/tmp/w.conf`.
-`wpa_cli -p /tmp/wpa -i wlan0 reconfigure`, poi `udhcpc -i wlan0 -s udhcpc.sh`. Telnet ascolta solo su 192.168.7.2 (init).
-Dalla LAN il box raggiunge i PC con deckd; l'hub, se sta in un'altra rete, solo attraverso un PC.
+Network and password in `~/.config/casa-deck/wifi.conf` on the PC (600, outside the repo), copied into the box's RAM as `/tmp/w.conf`.
+`wpa_cli -p /tmp/wpa -i wlan0 reconfigure`, then `udhcpc -i wlan0 -s udhcpc.sh`. Telnet listens only on 192.168.7.2 (init).
+From the LAN the box reaches the PCs with deckd; the hub, if it is on another network, only through a PC.
 
-## Il deck verso deckd senza cavo
+## The deck to deckd without the cable
 
-Via cavo deckd manda al box la sua chiave (`CHIAVE`, 32 byte, in `box_chiave` della config 600) e dove trovarlo in rete
-(`DECKD`: gli IPv4 di casa del PC, poi `box_ripieghi`). Il box li tiene in `/tmp/deck.chiave` (600) e `/tmp/deck.indirizzi`.
-Il deck prova prima il cavo, poi quegli indirizzi; da rete deckd manda `SFIDA` e vuole `RISPOSTA` = HMAC-SHA256 della
-chiave sul numero (deck/sha256.h, verificato da deck/prova_sha256.c). Dopo 6 s senza dati cambia strada; in WiFi riprova
-il cavo ogni 10 s e ci torna appena risponde. Prova col cavo attaccato: `echo "rete wifi" > /tmp/deck.cmd` (poi `rete cavo`).
-Misurato: cavo staccato -> WiFi in ~8 s, cavo di nuovo -> cavo in meno di 10 s. Il video in PiP passa solo dal cavo.
-Ripiego attraverso un altro PC della LAN (qui il Pi 2): `strumenti/inoltro/casa-inoltro.{socket,service}`, unita' utente
-con `systemd-socket-proxyd` che inoltra al deckd del PC via Tailscale; l'indirizzo va in `box_ripieghi` della config di
-deckd. deckd chiede la chiave anche lungo questa strada (arriva da un IP Tailscale, non dal cavo).
+Over the cable deckd sends the box its key (`KEY`, 32 bytes, in `box_key` of the 600 config) and where to find it on the network
+(`DECKD`: the PC's home IPv4s, then `box_fallbacks`). The box keeps them in `/tmp/deck.key` (600) and `/tmp/deck.addresses`.
+The deck tries the cable first, then those addresses; over the network deckd sends `CHALLENGE` and wants `REPLY` = HMAC-SHA256 of the
+key over the number (deck/sha256.h, checked by deck/test_sha256.c). After 6 s without data it changes path; on WiFi it retries
+the cable every 10 s and goes back to it as soon as it answers. Test with the cable attached: `echo "net wifi" > /tmp/deck.cmd` (then `net cable`).
+Measured: cable unplugged -> WiFi in ~8 s, cable again -> cable in less than 10 s. The PiP video goes only over the cable.
+Fallback through another PC on the LAN (here the Pi 2): `tools/relay/casa-relay.{socket,service}`, user units
+with `systemd-socket-proxyd` forwarding to the PC's deckd over Tailscale; the address goes in `box_fallbacks` of deckd's
+config. deckd asks for the key along this path too (it comes from a Tailscale IP, not from the cable).

@@ -1,0 +1,7 @@
+[Unit]
+Description=CarPlay box relay to deckd over Tailscale
+Requires=casa-relay.socket
+After=casa-relay.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4 <tailscale-ip-of-the-pc-with-deckd>:8765
